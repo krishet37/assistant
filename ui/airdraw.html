@@ -1,0 +1,102 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Friday Air-Draw</title>
+  <style>
+    :root { --bg: #0b0f14; --ink: #e7eef5; --accent: #00e0ff; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 14px Segoe UI, system-ui, sans-serif; overflow: hidden; }
+    .wrap { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; }
+    header { padding: 10px 16px; display: flex; gap: 14px; align-items: center; border-bottom: 1px solid #1c2630; }
+    header b { color: var(--accent); letter-spacing: .5px; }
+    .stage { position: relative; }
+    video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); opacity: .22; }
+    #draw { position: absolute; inset: 0; width: 100%; height: 100%; }
+    #hud { position: absolute; left: 14px; top: 12px; background: rgba(0,0,0,.45); padding: 6px 12px; border-radius: 20px; }
+    #hud .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #555; margin-right: 7px; vertical-align: middle; }
+    #hud.pen .dot { background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+    footer { padding: 10px 16px; display: flex; gap: 10px; border-top: 1px solid #1c2630; }
+    button { background: #12202b; color: var(--ink); border: 1px solid #243645; padding: 8px 14px; border-radius: 8px; cursor: pointer; }
+    button:hover { border-color: var(--accent); }
+    .pill { margin-left: auto; opacity: .7; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header><b>FRIDAY</b> Air-Draw &nbsp;·&nbsp; <span class="pill">point your index finger to draw · pinch (thumb+index) to lift the pen</span></header>
+    <div class="stage">
+      <video id="cam" autoplay playsinline muted></video>
+      <canvas id="draw"></canvas>
+      <div id="hud"><span class="dot"></span><span id="state">starting camera…</span></div>
+    </div>
+    <footer>
+      <button id="clear">Clear</button>
+      <button id="save">Save PNG</button>
+      <button id="color">Color</button>
+      <span class="pill" id="fps"></span>
+    </footer>
+  </div>
+
+  <script type="module">
+    // Air-draw (#2) — webcam + MediaPipe Hands, 100% on-device, no API. The index
+    // fingertip is the pen; a pinch (thumb tip close to index tip) lifts it so you
+    // can move without a line. Draws onto a canvas = your notebook. #6 gesture
+    // detection (pinch / open) is read here too and could be bridged to actions.
+    import { HandLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+    const video = document.getElementById("cam");
+    const canvas = document.getElementById("draw");
+    const ctx = canvas.getContext("2d");
+    const hud = document.getElementById("hud"), stateEl = document.getElementById("state"), fpsEl = document.getElementById("fps");
+    const COLORS = ["#00e0ff", "#ff5d73", "#7CFC00", "#ffd166", "#ffffff"]; let ci = 0;
+    let penColor = COLORS[0];
+    function fit() { canvas.width = canvas.clientWidth; canvas.height = canvas.clientHeight; }
+    window.addEventListener("resize", fit); fit();
+
+    document.getElementById("clear").onclick = () => ctx.clearRect(0, 0, canvas.width, canvas.height);
+    document.getElementById("color").onclick = () => { ci = (ci + 1) % COLORS.length; penColor = COLORS[ci]; };
+    document.getElementById("save").onclick = () => { const a = document.createElement("a"); a.download = "airdraw.png"; a.href = canvas.toDataURL("image/png"); a.click(); };
+
+    let last = null, lastT = performance.now(), frames = 0;
+    const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+    let landmarker;
+    try {
+      const fileset = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+      landmarker = await HandLandmarker.createFromOptions(fileset, {
+        baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task" },
+        numHands: 1, runningMode: "VIDEO",
+      });
+    } catch (e) { stateEl.textContent = "hand model failed to load (need internet once): " + e.message; }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 960, height: 540 }, audio: false });
+      video.srcObject = stream;
+      await video.play();
+      stateEl.textContent = "show your hand";
+    } catch (e) { stateEl.textContent = "camera blocked: " + e.message; }
+
+    function loop() {
+      if (landmarker && video.readyState >= 2) {
+        const res = landmarker.detectForVideo(video, performance.now());
+        if (res.landmarks && res.landmarks[0]) {
+          const lm = res.landmarks[0];
+          const tip = lm[8], thumb = lm[4]; // index tip, thumb tip (normalized 0..1)
+          // mirror X (selfie view) and map to canvas
+          const x = (1 - tip.x) * canvas.width, y = tip.y * canvas.height;
+          const pinch = dist(tip, thumb) < 0.055; // pen up when pinching
+          hud.classList.toggle("pen", !pinch);
+          stateEl.textContent = pinch ? "pen up (pinch)" : "drawing";
+          if (!pinch) {
+            if (last) { ctx.strokeStyle = penColor; ctx.lineWidth = 4; ctx.lineCap = "round"; ctx.shadowColor = penColor; ctx.shadowBlur = 8; ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(x, y); ctx.stroke(); }
+            last = { x, y };
+          } else last = null;
+        } else { hud.classList.remove("pen"); stateEl.textContent = "no hand"; last = null; }
+      }
+      frames++; const now = performance.now(); if (now - lastT > 1000) { fpsEl.textContent = frames + " fps"; frames = 0; lastT = now; }
+      requestAnimationFrame(loop);
+    }
+    loop();
+  </script>
+</body>
+</html>

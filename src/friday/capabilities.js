@@ -1,0 +1,172 @@
+// Friday's fixed capability set. Everything here is a SKILL Friday already has —
+// nothing in this file learns, grows, builds new tools, or rewrites itself.
+//
+// Two families:
+//   • machine control (free, deterministic UIA + window/process control; GUI
+//     operation routes steps through the model, gated per step)
+//   • work skills (Excel/CSV, meetings, documents, calc, text, files)
+//
+// `llm` is injected so the model-backed skills (meeting minutes, document
+// summary, GUI operation, chat) are testable and there is exactly one way to
+// reach the model.
+
+function createCapabilities({ llm = require("../llm/client"), approve = async () => false } = {}) {
+  // ── Machine control ────────────────────────────────────────────────────────
+
+  // Drive a Windows GUI app to a goal: SEE (free UIA element tree) → ROUTE
+  // (model) → ACT (invoke/type by element), gated per step. Free element view
+  // only — no paid vision look in Friday.
+  const operateApp = async (goal, opts = {}) => {
+    const { operate } = require("../desktop/appOperator");
+    const uia = require("../desktop/uia");
+    let opened = null,
+      win = opts.window || "";
+    if (opts.launch) {
+      opened = require("../desktop/launcher").open(opts.launch, { args: opts.launchArgs });
+      if (!opened.ok) return { ok: false, error: `couldn't open ${opts.launch}: ${opened.error}` };
+      if (!win) win = opened.title || opened.name || "";
+    }
+    const r = await operate(goal, {
+      window: win,
+      perceive: (o) => uia.perceive(o),
+      act: (a) => uia.act(a),
+      look: async () => "(visual look is off in Friday — using the element view only)",
+      llm,
+      approve: opts.approve || approve,
+      allow: opts.allow,
+      maxSteps: opts.maxSteps,
+      maxLooks: 0,
+      onEvent: opts.onEvent || (() => {}),
+    });
+    if (opened && opened.ok && opts.closeWhenDone) {
+      try {
+        const c = await require("../desktop/launcher").close(opened, { approve: opts.approveClose || (async () => true) });
+        r.closedApp = !!(c && c.ok);
+      } catch {}
+    }
+    return r;
+  };
+
+  // Manage the windows themselves: list / focus / arrange / snap / close.
+  const manageWindows = {
+    list: () => require("../desktop/windowControl").list(),
+    focus: (window) => require("../desktop/windowControl").act({ verb: "focus", window }),
+    minimize: (window) => require("../desktop/windowControl").act({ verb: "minimize", window }),
+    maximize: (window) => require("../desktop/windowControl").act({ verb: "maximize", window }),
+    restore: (window) => require("../desktop/windowControl").act({ verb: "restore", window }),
+    snapLeft: (window) => require("../desktop/windowControl").act({ verb: "snapLeft", window }),
+    snapRight: (window) => require("../desktop/windowControl").act({ verb: "snapRight", window }),
+    close: (window, ap) => require("../desktop/windowControl").act({ verb: "close", window, approve: ap || approve }),
+  };
+
+  // Free RAM: see the memory hogs, suggest what's safe to close, force-close one
+  // on an approved order (protected processes are never auto-closed).
+  const processControl = {
+    topMemory: (limit) => require("../desktop/processControl").topMemory({ limit }),
+    topCpu: (limit) => require("../desktop/processControl").topCpu({ limit }),
+    suggestClosable: (minMB) => require("../desktop/processControl").suggestClosable({ minMB }),
+    kill: (nameOrPid, ap) =>
+      require("../desktop/processControl").kill({ [typeof nameOrPid === "number" ? "pid" : "name"]: nameOrPid, approve: ap || approve }),
+  };
+
+  const openApp = (app, args) => require("../desktop/launcher").open(app, { args });
+  const closeApp = (target, ap) => require("../desktop/launcher").close(target, { approve: ap || approve });
+  const layouts = require("../desktop/layouts");
+
+  // Plain-English → the right machine capability (free deterministic classifier).
+  // No learned-skill replay in Friday (skillsRun is intentionally omitted).
+  const desktopDo = (goal, opts = {}) =>
+    require("../desktop/desktopRouter").runDesktopGoal(goal, {
+      manageWindows,
+      closeApp,
+      processControl,
+      operateApp,
+      layouts,
+      approve: opts.approve || approve,
+      onEvent: opts.onEvent,
+      closeWhenDone: opts.closeWhenDone,
+    });
+
+  // See what's on screen (free UIA read) and the window list.
+  const seeScreen = (opts = {}) => require("../desktop/screenIntel").read(opts);
+  const systemInfo = () => require("../desktop/systemInfo").summarize();
+  const networkInfo = () => require("../desktop/networkInfo").summarize();
+
+  // ── Work skills ────────────────────────────────────────────────────────────
+  const path = require("path");
+  const fs = require("fs");
+  const outDir = () => {
+    const d = path.join(process.cwd(), "out");
+    fs.mkdirSync(d, { recursive: true });
+    return d;
+  };
+
+  // Meeting companion: transcript → clean minutes (summary, decisions, action
+  // items, topics); dated action items → a calendar (.ics).
+  const meeting = {
+    minutes: (transcript) => require("../work/meeting").minutes(transcript, { llm }),
+    render: (min) => require("../work/meeting").renderMinutes(min),
+    toCalendar: (min, opts) => require("../work/meeting").actionItemsToEvents(min, opts),
+    writeIcs: (dest, events, opts) => require("../work/calendar").writeIcs(dest, events, opts),
+    transcribe: (opts) => require("../desktop/listen").transcribe(opts),
+    listen: (opts) => require("../desktop/listen").listen(opts),
+  };
+
+  // Spreadsheets & tabular data.
+  const sheets = {
+    writeFromCsv: (csv, dest) => {
+      const rows = require("../work/tabular").toJson(csv);
+      const out = dest || path.join(outDir(), `sheet-${Date.now()}.xlsx`);
+      require("../work/xlsx").writeXlsx(out, rows);
+      return { ok: true, path: out, rows: rows.length };
+    },
+    read: (file) => require("../work/xlsxRead").readWorkbook(file),
+    transform: (csv, op, args = {}) => {
+      const T = require("../work/tabular");
+      const rows = T.toJson(csv);
+      switch (op) {
+        case "filter": return T.filter(rows, args);
+        case "sort": return T.sort(rows, args.col, args.dir);
+        case "dedupe": return T.dedupe(rows, args.cols);
+        case "groupCount": return T.groupCount(rows, args.col);
+        case "aggregate": return T.aggregate(rows, args);
+        default: return { error: `unknown op '${op}'` };
+      }
+    },
+  };
+
+  // Documents, text, numbers.
+  const documents = {
+    summarize: (input) => require("../work/documents").summarize(input),
+    read: (file) => require("../work/documents").read(file),
+  };
+  const compose = (input) => require("../work/compose").compose({ ...input, llm });
+  const calc = (expr) => require("../work/calc").evaluate(expr);
+  const text = require("../work/textTools");
+  const redact = (s) => require("../work/redact").redact(s);
+
+  // A plain conversational reply (the fallback when nothing else matches).
+  async function chat(message, history = []) {
+    const r = await llm.structured({
+      system:
+        "You are Friday, a helpful desktop assistant. Answer concisely and practically. " +
+        "You can also control the user's computer and work with their files when asked — " +
+        "if a request needs that, say briefly what you'd do. Be honest about what you don't know.",
+      prompt:
+        (history.length ? history.map((h) => `${h.role}: ${h.content}`).join("\n") + "\n" : "") +
+        `user: ${message}\n\nReturn your reply.`,
+      schema: { type: "object", required: ["reply"], properties: { reply: { type: "string" } } },
+      schemaName: "friday_reply",
+      maxTokens: 800,
+    });
+    return r.reply;
+  }
+
+  return {
+    operateApp, manageWindows, processControl, openApp, closeApp, layouts, desktopDo,
+    seeScreen, systemInfo, networkInfo,
+    meeting, sheets, documents, compose, calc, text, redact, chat,
+  };
+}
+
+module.exports = { createCapabilities };

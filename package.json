@@ -1,0 +1,25 @@
+{
+  "name": "friday",
+  "version": "1.0.0",
+  "private": false,
+  "description": "Friday — a fixed, helpful desktop assistant. Controls your Windows machine, works with Excel/CSV, documents and meetings, and chats. Skills only: it does not learn, grow, or build new tools.",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "main": "scripts/friday.js",
+  "scripts": {
+    "start": "node scripts/friday.js",
+    "friday": "node scripts/friday.js",
+    "test": "node scripts/run-tests.js",
+    "island": "node scripts/island-live.js",
+    "island-app": "electron ui/electron-main.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.114.0",
+    "dotenv": "^17.4.2"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1"
+  }
+}

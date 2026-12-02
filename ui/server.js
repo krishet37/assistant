@@ -1,0 +1,92 @@
+// Makes the Dynamic Island LIVE — a tiny, dependency-free (Node built-ins only)
+// server that serves the island, streams Friday's current state to it over
+// Server-Sent Events, and accepts state pushes from Friday (src/ui/islandBridge.js
+// posts to /push). No framework, no websocket library. Start it, open the island
+// in a browser (or the future Electron shell), and it reflects what Friday is
+// doing in real time.
+//
+//   node ui/server.js            -> http://localhost:4917
+const http = require("http");
+const fs = require("fs");
+const path = require("path");
+
+const ISLAND = path.join(__dirname, "island.html");
+let state = { state: "idle", title: "Friday", sub: "standing by" };
+const clients = new Set();
+// Optional handler: when the island sends a message (POST /ask), this is called
+// with the text. Wired by scripts/island-live.js to Friday's dispatch, so the
+// island becomes two-way. Without it, /ask just acknowledges.
+let onAsk = null;
+function setAskHandler(fn) { onAsk = typeof fn === "function" ? fn : null; }
+
+function sse(res) {
+  return `data: ${JSON.stringify(state)}\n\n`;
+}
+function broadcast() {
+  const data = sse();
+  for (const res of clients) {
+    try { res.write(data); } catch { clients.delete(res); }
+  }
+}
+
+// In-process state set (if the server runs inside Friday); also used by /push.
+function setState(patch) {
+  state = { ...state, ...patch };
+  broadcast();
+  return state;
+}
+
+function createServer() {
+  return http.createServer((req, res) => {
+    const u = new URL(req.url, "http://localhost");
+    if (u.pathname === "/" || u.pathname === "/island.html") {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      fs.createReadStream(ISLAND).pipe(res);
+      return;
+    }
+    if (u.pathname === "/events") {
+      res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
+      res.write(sse());
+      clients.add(res);
+      req.on("close", () => clients.delete(res));
+      return;
+    }
+    if (u.pathname === "/push" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        try { setState(JSON.parse(body || "{}")); res.writeHead(200); res.end("ok"); }
+        catch (e) { res.writeHead(400); res.end(String(e.message)); }
+      });
+      return;
+    }
+    if (u.pathname === "/ask" && req.method === "POST") {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", async () => {
+        let text = "";
+        try { text = String(JSON.parse(body || "{}").text || "").slice(0, 2000); } catch {}
+        res.writeHead(200); res.end("ok");
+        if (!text.trim()) return;
+        setState({ state: "thinking", title: "Thinking", sub: text.slice(0, 60) });
+        if (onAsk) { try { await onAsk(text); } catch (e) { setState({ state: "alert", title: "Something went wrong", sub: String(e.message).slice(0, 70) }); } }
+        else setState({ state: "speaking", title: "Friday", sub: "(no handler attached — run scripts/island-live.js)" });
+      });
+      return;
+    }
+    if (u.pathname === "/state") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(state));
+      return;
+    }
+    res.writeHead(404);
+    res.end("not found");
+  });
+}
+
+module.exports = { createServer, setState, setAskHandler, getState: () => state };
+
+if (require.main === module) {
+  const port = Number(process.env.FRIDAY_UI_PORT) || 4917;
+  createServer().listen(port, () => console.log(`Friday Dynamic Island UI on http://localhost:${port}`));
+}

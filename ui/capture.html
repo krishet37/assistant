@@ -1,0 +1,31 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8" /><title>Friday Capture</title></head>
+<body style="margin:0;background:#000">
+  <video id="cam" autoplay playsinline muted style="width:1px;height:1px;opacity:0"></video>
+  <canvas id="cv" style="display:none"></canvas>
+  <script>
+    // Hidden capture window (#4): holds the webcam open and, when Node asks (via a
+    // request the main process forwards), grabs ONE frame and saves it to the
+    // requested path through the main process. 100% in-house; nothing leaves the
+    // machine.
+    const video = document.getElementById("cam");
+    const cv = document.getElementById("cv");
+    (async () => {
+      try { video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false }); await video.play(); }
+      catch (e) { /* no camera / blocked — capture requests will just time out */ }
+    })();
+    if (window.fridayCapture && window.fridayCapture.onRequest) {
+      window.fridayCapture.onRequest(async (outFile) => {
+        try {
+          if (!video.videoWidth) return;
+          cv.width = video.videoWidth; cv.height = video.videoHeight;
+          cv.getContext("2d").drawImage(video, 0, 0, cv.width, cv.height);
+          const dataUrl = cv.toDataURL("image/png");
+          window.fridayCapture.saveFrame(dataUrl, outFile);
+        } catch {}
+      });
+    }
+  </script>
+</body>
+</html>

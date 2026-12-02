@@ -1,0 +1,64 @@
+// Speech input — Friday's EARS. Captures speech from the laptop's built-in
+// microphone and returns text, using Windows' built-in System.Speech recognizer
+// (.NET) driven through PowerShell. No install, no cloud, no API cost — the same
+// engine family as the TTS Friday already speaks with. This is the foundation for
+// voice conversation and the meeting companion.
+//
+// Accuracy note (honest): the built-in Windows recognizer is good for commands
+// and clear dictation, not studio-grade transcription of fast multi-speaker
+// meetings. For that a local Whisper model would be better; this is the
+// zero-setup version that works today.
+//
+// The PowerShell runner is INJECTED, so the module is testable with no mic.
+
+const { execFileSync } = require("child_process");
+
+// A single dictation capture: listen until the speaker pauses or `timeoutSec`
+// elapses, then return the recognized text ("" on silence).
+const SCRIPT = (seconds) => `
+Add-Type -AssemblyName System.Speech
+$rec = New-Object System.Speech.Recognition.SpeechRecognitionEngine
+try {
+  $rec.SetInputToDefaultAudioDevice()
+  $rec.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar))
+  $r = $rec.Recognize([TimeSpan]::FromSeconds(${seconds}))
+  if ($r) { [Console]::Out.Write($r.Text) }
+} finally { $rec.Dispose() }
+`;
+
+function defaultRun(seconds) {
+  return execFileSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", SCRIPT(seconds)], {
+    timeout: (seconds + 15) * 1000,
+    windowsHide: true,
+    maxBuffer: 1024 * 1024,
+  }).toString();
+}
+
+// listen({ timeoutSec, run }) -> { ok, text } | { ok:false, reason }.
+function listen({ timeoutSec = 12, run } = {}) {
+  const exec = run || defaultRun;
+  try {
+    const text = String(exec(timeoutSec) || "").trim();
+    return { ok: true, text };
+  } catch (e) {
+    return { ok: false, reason: e.message, text: "" };
+  }
+}
+
+// Capture several dictation turns in a row (for a meeting/long dictation), until
+// `maxSeconds` of wall-clock elapses or `maxTurns` is hit. Each recognized chunk
+// is appended; onChunk is called live so a UI can stream it. Returns the full
+// transcript string. The clock and listen fn are injectable for tests.
+async function transcribe({ maxSeconds = 300, maxTurns = 200, turnTimeoutSec = 12, onChunk = () => {}, listenFn = listen, now = () => Date.now() } = {}) {
+  const start = now();
+  const chunks = [];
+  for (let i = 0; i < maxTurns; i++) {
+    if ((now() - start) / 1000 >= maxSeconds) break;
+    const r = await listenFn({ timeoutSec: turnTimeoutSec });
+    if (r.ok && r.text) { chunks.push(r.text); onChunk(r.text); }
+    else if (!r.ok) break; // mic/engine failure — stop cleanly
+  }
+  return chunks.join(" ");
+}
+
+module.exports = { listen, transcribe, SCRIPT };

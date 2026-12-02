@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Friday — Dynamic Island</title>
+<style>
+  :root{
+    --bg:#06070a; --island:#0b0c11; --island2:#15161d;
+    --ink:#f3f4f8; --muted:#8a8d9a; --accent:#00e6ff; --accent2:#2bd4ff;
+    --ok:#36d399; --warn:#ffb020; --danger:#ff5d6c;
+    --glow: 0 0 0 1px rgba(255,255,255,.06), 0 18px 50px rgba(0,0,0,.7), 0 0 80px rgba(0,230,255,.18);
+    --font:"SF Pro Display",-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,system-ui,sans-serif;
+    --mono:"SF Mono",ui-monospace,"Cascadia Code",Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{ margin:0; min-height:100vh; color:var(--ink); font-family:var(--font); overflow-x:hidden;
+    background:
+      radial-gradient(1200px 600px at 50% -12%, rgba(91,140,255,.12), transparent 60%),
+      radial-gradient(900px 520px at 85% 115%, rgba(143,107,255,.09), transparent 60%),
+      var(--bg);
+    display:flex; flex-direction:column; align-items:center; padding:26px 16px 40px; }
+  .brand{ font-weight:700; letter-spacing:5px; font-size:12px; color:var(--muted) }
+  .wall{ color:var(--muted); font-size:13px; margin-top:6px; text-align:center } .wall b{color:var(--ink)}
+
+  /* ====== the island ====== */
+  .stage{ height:160px; display:flex; align-items:center; justify-content:center; width:100%; perspective:1000px }
+  .island{
+    --w:188px; --h:40px;
+    position:relative; display:flex; align-items:center; gap:10px; padding:0 16px;
+    width:var(--w); height:var(--h);
+    background:linear-gradient(180deg,var(--island2),var(--island));
+    border-radius:26px; box-shadow:var(--glow); overflow:hidden;
+    transition:width .55s cubic-bezier(.22,1,.36,1), height .55s cubic-bezier(.22,1,.36,1),
+      border-radius .5s ease, transform .45s cubic-bezier(.22,1,.36,1), opacity .35s ease; }
+  .island.hidden{ transform:translateY(-70px) scale(.85); opacity:0; pointer-events:none }
+  .island::after{ content:""; position:absolute; inset:0 0 auto 0; height:50%;
+    background:linear-gradient(180deg,rgba(255,255,255,.06),transparent); pointer-events:none }
+
+  .orb{ position:relative; width:18px;height:18px;border-radius:50%;flex:0 0 auto;
+    background:radial-gradient(circle at 32% 30%,#e8feff,var(--accent) 52%,#0a7f99);
+    box-shadow:0 0 16px rgba(0,230,255,.9), inset 0 0 6px rgba(255,255,255,.5) }
+  /* arc-reactor glow ring */
+  .orb::before{ content:""; position:absolute; inset:-5px; border-radius:50%;
+    border:1.5px solid rgba(0,230,255,.55); box-shadow:0 0 12px rgba(0,230,255,.5);
+    animation:halo 2.2s ease-in-out infinite }
+  @keyframes halo{0%,100%{transform:scale(1);opacity:.6}50%{transform:scale(1.35);opacity:0}}
+  .orb.think{animation:breathe 1.3s ease-in-out infinite}
+  .orb.think::before{animation-duration:1.1s}
+  .orb.speak{background:radial-gradient(circle at 32% 30%,#d6ffe9,var(--ok) 52%,#119a6b);box-shadow:0 0 16px rgba(54,211,153,.8)}
+  .orb.speak::before{border-color:rgba(54,211,153,.55);box-shadow:0 0 12px rgba(54,211,153,.5)}
+  .orb.warn{background:radial-gradient(circle at 32% 30%,#ffe6b3,var(--warn) 52%,#b9731a);box-shadow:0 0 16px rgba(255,176,32,.8)}
+  .orb.warn::before{border-color:rgba(255,176,32,.55)}
+  @keyframes breathe{0%,100%{transform:scale(.82);opacity:.75}50%{transform:scale(1.18);opacity:1}}
+
+  .label{font-size:14px;font-weight:600;white-space:nowrap;letter-spacing:.2px}
+  .sub{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .col{display:flex;flex-direction:column;gap:2px;min-width:0;overflow:hidden}
+  .right{margin-left:auto;display:flex;align-items:center;gap:8px}
+  .row{display:flex;align-items:center;gap:10px;width:100%}
+  .wave{display:flex;align-items:center;gap:3px;height:20px}
+  .wave i{width:3px;height:6px;background:var(--accent);border-radius:3px;animation:bar 1s ease-in-out infinite}
+  .wave i:nth-child(2){animation-delay:.12s}.wave i:nth-child(3){animation-delay:.24s}
+  .wave i:nth-child(4){animation-delay:.36s}.wave i:nth-child(5){animation-delay:.48s}
+  @keyframes bar{0%,100%{height:5px}50%{height:19px}}
+  .dots{display:flex;gap:5px}
+  .dots i{width:6px;height:6px;border-radius:50%;background:var(--muted);animation:blink 1.2s infinite}
+  .dots i:nth-child(2){animation-delay:.2s}.dots i:nth-child(3){animation-delay:.4s}
+  @keyframes blink{0%,100%{opacity:.25;transform:translateY(0)}50%{opacity:1;transform:translateY(-3px)}}
+  .body{display:none;width:100%;opacity:0;transform:translateY(6px);transition:.3s ease .12s}
+  .island.expanded .body{display:block;opacity:1;transform:none}
+  .msg{font-size:13.5px;line-height:1.5;color:#dfe2ee;padding:2px} .msg b{color:#fff}
+  .sources{font-size:11px;color:var(--muted);margin-top:8px;font-family:var(--mono)}
+  .chips{display:flex;gap:8px;margin-top:12px}
+  .chip{flex:1;text-align:center;font-size:12.5px;font-weight:600;padding:9px;border-radius:12px;
+    border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.03);color:var(--ink);cursor:pointer;transition:.15s}
+  .chip:hover{background:rgba(255,255,255,.07)}
+  .chip.approve{background:linear-gradient(180deg,rgba(54,211,153,.22),rgba(54,211,153,.08));border-color:rgba(54,211,153,.35);color:#b8ffe3}
+  .chip.deny{background:linear-gradient(180deg,rgba(255,93,108,.18),rgba(255,93,108,.06));border-color:rgba(255,93,108,.32);color:#ffd2d7}
+  .task{display:flex;align-items:center;gap:10px;font-size:13px}.task .k{color:var(--muted)}
+  .expandbtn{margin-left:auto;font-size:11px;color:var(--muted);border:1px solid rgba(255,255,255,.1);
+    padding:4px 9px;border-radius:9px;cursor:pointer;background:rgba(255,255,255,.03);white-space:nowrap}
+  .expandbtn:hover{color:#fff;background:rgba(255,255,255,.08)}
+
+  /* ====== full screen ====== */
+  .scrim{position:fixed;inset:0;background:rgba(4,5,8,.72);backdrop-filter:blur(8px);opacity:0;pointer-events:none;transition:.35s;z-index:40}
+  .scrim.show{opacity:1;pointer-events:auto}
+  .panel{position:fixed;z-index:50;left:50%;top:50%;width:min(880px,94vw);height:min(600px,86vh);
+    transform:translate(-50%,-50%) scale(.9);opacity:0;pointer-events:none;
+    background:linear-gradient(180deg,#0e0f15,#0a0b10);border-radius:28px;box-shadow:var(--glow);
+    transition:transform .5s cubic-bezier(.22,1,.36,1),opacity .4s ease;display:flex;flex-direction:column;overflow:hidden}
+  .panel.show{transform:translate(-50%,-50%) scale(1);opacity:1;pointer-events:auto}
+  .panel .top{display:flex;align-items:center;gap:12px;padding:16px 20px;border-bottom:1px solid rgba(255,255,255,.06)}
+  .panel .top .label{font-size:15px}
+  .panel .close{margin-left:auto;width:30px;height:30px;border-radius:50%;border:1px solid rgba(255,255,255,.1);
+    background:rgba(255,255,255,.04);color:var(--muted);cursor:pointer;font-size:15px;line-height:1}
+  .panel .close:hover{color:#fff;background:rgba(255,255,255,.09)}
+  .panel .content{padding:20px 22px;overflow:auto;flex:1}
+  .card{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07);border-radius:16px;padding:16px 18px;margin-bottom:14px}
+  .card h4{margin:0 0 8px;font-size:14px}
+  .card p{margin:0;color:#cfd3e0;font-size:13.5px;line-height:1.6}
+  .pill2{display:inline-block;font-size:11px;font-family:var(--mono);color:var(--accent);
+    border:1px solid rgba(91,140,255,.3);background:rgba(91,140,255,.08);padding:2px 8px;border-radius:999px;margin:0 6px 6px 0}
+  .opt{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid rgba(255,255,255,.05)}
+  .opt:first-child{border-top:0}
+  .opt .name{font-weight:600;font-size:13.5px;min-width:92px}
+  .opt .meta{color:var(--muted);font-size:12.5px;line-height:1.5}
+  .rec{color:var(--ok);font-weight:600}
+
+  .ask{display:flex;gap:10px;padding:14px 20px;border-top:1px solid rgba(255,255,255,.06);background:rgba(255,255,255,.015)}
+  .ask input{flex:1;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:11px 14px;color:var(--ink);font-family:var(--font);font-size:13.5px;outline:none}
+  .ask input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(91,140,255,.12)}
+  .ask button{padding:11px 18px;border-radius:12px;border:1px solid var(--accent);background:rgba(91,140,255,.2);color:#fff;font-weight:600;font-size:13px;cursor:pointer;transition:.15s}
+  .ask button:hover{background:rgba(91,140,255,.32)}
+
+  /* ====== controls ====== */
+  .controls{margin-top:34px;display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-width:620px}
+  .controls button{font-family:var(--font);font-size:12.5px;color:var(--muted);background:rgba(255,255,255,.04);
+    border:1px solid rgba(255,255,255,.07);border-radius:999px;padding:7px 14px;cursor:pointer;transition:.15s}
+  .controls button:hover{color:var(--ink);background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.14)}
+  .controls button.on{color:#fff;border-color:var(--accent);background:rgba(91,140,255,.16)}
+  .controls .primary{color:#fff;border-color:var(--accent);background:rgba(91,140,255,.2);font-weight:600}
+  .hint{color:var(--muted);font-size:12px;margin-top:22px;text-align:center;max-width:520px;line-height:1.7}
+  .kbd{font-family:var(--mono);font-size:11px;color:var(--ink);border:1px solid rgba(255,255,255,.14);border-radius:6px;padding:1px 6px}
+
+  /* ===== app mode (Electron frameless window): transparent, pill only ===== */
+  body.app{background:transparent !important;padding:8px 0 0;justify-content:flex-start}
+  body.app .brand,body.app .wall,body.app .controls,body.app .hint{display:none !important}
+  body.app .stage{height:auto;padding-top:0}
+  body.app{-webkit-app-region:drag}                 /* drag the pill to move the window */
+  body.app .island,body.app .panel,body.app .ask input,body.app .ask button,
+  body.app .chip,body.app .expandbtn,body.app .close,body.app .controls button{-webkit-app-region:no-drag}
+</style>
+</head>
+<body>
+  <div class="brand">S E R G I O</div>
+  <div class="wall">Dynamic Island &middot; <b>summon it, it morphs to what he's doing, expands full-screen when needed</b></div>
+
+  <div class="stage"><div id="island" class="island hidden"></div></div>
+
+  <div class="scrim" id="scrim"></div>
+  <div class="panel" id="panel">
+    <div class="top"><div class="orb think"></div><div class="col"><div class="label">Friday</div><div class="sub">AI video — free options</div></div><button class="close" id="closePanel">&times;</button></div>
+    <div class="content">
+      <div class="card"><h4>You asked</h4><p>“Make a 10-second AI video of a cat surfing.”</p>
+        <div style="margin-top:10px"><span class="pill2">can't build this</span><span class="pill2">needs a service</span><span class="pill2">researched free options</span></div></div>
+      <div class="card">
+        <h4>What I found <span class="rec">· recommendation: try Kling first</span></h4>
+        <div class="opt"><div class="name">Kling AI</div><div class="meta">no card · ~66 free credits/day · the only one any source says allows <b>10-second</b> free clips, possibly watermark-free (sources disagree).</div></div>
+        <div class="opt"><div class="name">Run locally</div><div class="meta">Wan 2.x / LTX-Video in a free Hugging Face Space — the only clearly <b>watermark-free, unlimited</b> route if you have the GPU.</div></div>
+        <div class="opt"><div class="name">PixVerse / Vidu</div><div class="meta">free daily credits, 720p, ~5–8s, watermarked — good for volume.</div></div>
+        <div class="sources">sources · atlascloud.ai · wavespeed.ai · pexo.ai — numbers disagree, verify on each pricing page</div>
+      </div>
+      <div class="card"><h4>My plan — I operate it, you stay in control</h4>
+        <p>Open Kling (gated) → <b>you</b> sign in with Friday's Google account · no card, no CAPTCHA solving by me → I enter the prompt &amp; generate, confirming each step → I hand you the clip.</p>
+        <div class="chips"><div class="chip deny">Not now</div><div class="chip approve">Go ahead</div></div>
+      </div>
+    </div>
+    <div class="ask">
+      <input id="askInput" placeholder="Ask Friday anything…" autocomplete="off" />
+      <button id="askSend">Send</button>
+    </div>
+  </div>
+
+  <div class="controls" id="controls"></div>
+  <div class="hint">Prototype of Friday's real interface. In production this is a frameless, always-on-top pill at the top of your screen, summoned by voice or hotkey, driven by Friday's live events — and it expands to full-screen for anything rich (research, a document, a long chat). Press <span class="kbd">Space</span> to summon/dismiss, <span class="kbd">F</span> to go full-screen.</div>
+
+<script>
+  const island=document.getElementById('island'), scrim=document.getElementById('scrim'), panel=document.getElementById('panel');
+  const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+  // app mode: Electron frameless window shows only the floating pill.
+  const APP = new URLSearchParams(location.search).has('app');
+  if(APP) document.body.classList.add('app');
+  const STATES={
+    idle:{w:188,h:40,r:()=>row(orb('')+lbl('Friday','standing by'))},
+    listening:{w:252,h:44,r:()=>row(orb('')+lbl('Listening','')+right(wave()))},
+    thinking:{w:232,h:44,r:()=>row(orb('think')+lbl('Thinking','')+right(dots()))},
+    speaking:{w:308,h:46,r:()=>row(orb('speak')+col('Friday','“Node 26 is the current LTS — open the docs?”'))},
+    research:{w:372,h:150,x:1,r:()=>exp(orb('think')+lbl('Researching free options','')+expandBtn(),
+      '<div class="msg"><b>AI video, no card:</b> Kling allows ~10s free clips; run Wan/LTX locally for guaranteed no-watermark.</div><div class="sources">pika.art · klingai.com · +2 — expand for details</div>')},
+    approval:{w:372,h:160,x:1,warn:1,r:()=>exp(orb('warn')+lbl('Approve action?',''),
+      '<div class="task"><span class="k">connect Wi-Fi</span>&nbsp;“<b>Home-5G</b>”&nbsp;<span class="k">· password hidden</span></div><div class="chips"><div class="chip deny">Deny</div><div class="chip approve">Approve</div></div>')},
+    alert:{w:328,h:64,warn:1,r:()=>row(orb('warn')+col('Heads up','Battery at 18% and not charging.'))},
+    done:{w:280,h:46,r:()=>row(orb('speak')+col('Done','Organised 42 files into 5 folders.'))},
+  };
+  const row=i=>'<div class="row">'+i+'</div>', orb=c=>'<div class="orb '+c+'"></div>';
+  const lbl=(a,b)=>'<div class="col"><div class="label">'+esc(a)+'</div>'+(b?'<div class="sub">'+esc(b)+'</div>':'')+'</div>';
+  const col=(a,b)=>'<div class="col"><div class="label">'+esc(a)+'</div><div class="sub">'+esc(b)+'</div></div>';
+  const right=x=>'<div class="right">'+x+'</div>', wave=()=>'<div class="wave"><i></i><i></i><i></i><i></i><i></i></div>';
+  const dots=()=>'<div class="dots"><i></i><i></i><i></i></div>', exp=(h,b)=>row(h)+'<div class="body">'+b+'</div>';
+  const expandBtn=()=>'<div class="expandbtn" onclick="openPanel()">expand ⤢</div>';
+
+  let shown=false, cur='idle';
+  function set(n){ const s=STATES[n]; if(!s)return; cur=n;
+    island.style.setProperty('--w',s.w+'px'); island.style.setProperty('--h',s.h+'px');
+    island.classList.toggle('expanded',!!s.x); island.innerHTML=s.r();
+    [...document.querySelectorAll('.controls [data-s]')].forEach(b=>b.classList.toggle('on',b.dataset.s===n)); }
+  function summon(){ shown=true; island.classList.remove('hidden'); if(cur==='idle') set('idle'); }
+  function dismiss(){ shown=false; closePanel(); island.classList.add('hidden'); }
+  function openPanel(){ summon(); scrim.classList.add('show'); panel.classList.add('show'); if(APP&&window.islandResize) islandResize(true); }
+  function closePanel(){ scrim.classList.remove('show'); panel.classList.remove('show'); if(APP&&window.islandResize) islandResize(false); }
+  window.openPanel=openPanel;
+  document.getElementById('closePanel').onclick=closePanel; scrim.onclick=closePanel;
+
+  // two-way: send a message to Friday (POST /ask) — only works when served live.
+  const askInput=document.getElementById('askInput'), askSend=document.getElementById('askSend');
+  function sendAsk(){ const t=askInput.value.trim(); if(!t)return; askInput.value='';
+    summon();
+    fetch('/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:t})}).catch(()=>{});
+  }
+  askSend.onclick=sendAsk; askInput.addEventListener('keydown',e=>{ if(e.key==='Enter') sendAsk(); });
+
+  // controls
+  const cont=document.getElementById('controls');
+  const call=document.createElement('button'); call.textContent='◉ Call Friday'; call.className='primary';
+  call.onclick=()=>{ shown?dismiss():summon(); call.textContent=shown?'◉ Call Friday':'✕ Dismiss'; }; cont.appendChild(call);
+  ['idle','listening','thinking','speaking','research','approval','alert','done'].forEach(n=>{
+    const b=document.createElement('button'); b.textContent=n; b.dataset.s=n;
+    b.onclick=()=>{ summon(); call.textContent='✕ Dismiss'; set(n); }; cont.appendChild(b); });
+  const full=document.createElement('button'); full.textContent='⤢ full-screen'; full.onclick=openPanel; cont.appendChild(full);
+
+  addEventListener('keydown',e=>{ if(e.code==='Space'){e.preventDefault(); shown?dismiss():summon(); call.textContent=shown?'✕ Dismiss':'◉ Call Friday';}
+    if(e.key==='f'||e.key==='F'){ panel.classList.contains('show')?closePanel():openPanel(); }
+    if(e.key==='Escape') closePanel(); });
+
+  // ===== LIVE mode: when served by ui/server.js, reflect Friday's REAL state =====
+  function live(s){
+    summon();
+    const st=s.state||'idle';
+    const warn=st==='alert'||st==='approval';
+    const cls=st==='thinking'?'think':(st==='speaking'||st==='done')?'speak':warn?'warn':'';
+    island.classList.remove('expanded');
+    const hasSub=!!(s.sub&&String(s.sub).trim());
+    island.style.setProperty('--w',(hasSub?Math.min(380,210+String(s.sub).length*4):190)+'px');
+    island.style.setProperty('--h',(hasSub?46:40)+'px');
+    const extra=st==='thinking'?right(dots()):st==='listening'?right(wave()):'';
+    island.innerHTML=row(orb(cls)+lbl(s.title||'Friday',s.sub||'')+extra);
+    document.body.dataset.live='1';
+  }
+  try{
+    const es=new EventSource('/events');
+    es.onmessage=ev=>{ try{ live(JSON.parse(ev.data)); }catch{} };
+    es.onerror=()=>{}; // offline / opened as a file -> stay in demo mode
+  }catch{}
+
+  // first run: gently summon so it's visible
+  setTimeout(summon, 400);
+</script>
+</body>
+</html>
