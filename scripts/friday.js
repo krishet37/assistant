@@ -43,7 +43,15 @@ const HELP = `Friday can:
       "save this as my work layout"         "set up my work layout"
   • See your screen:        screen            (what's readable on screen now)
       windows           (list open windows)       sysinfo / netinfo
-  • Meetings:               minutes <file|text>   (transcript → clean minutes + .ics)
+  • Meetings:
+      hear meeting [minutes]   (listen on the mic, then classify + save)
+      minutes <file|text>      (classify a transcript you already have)
+    → for each: what was discussed, decisions, action items (what/who/when),
+      who to inform (who·what·when·how), follow-ups, and a calendar (.ics).
+  • Follow-ups (meetings + mails):
+      followups                (what's still open — overdue first)
+      follow up with <who> about <what> [by <date>]   (track a mail follow-up)
+      done <id>                (close a follow-up)
   • Spreadsheets:           sheet: a,b,c<newline>1,2,3   (CSV → .xlsx)
       read <file.xlsx>  (read a workbook)
   • Documents:              summarize <file>      (PDF/DOCX/TXT → gist + action items)
@@ -160,21 +168,49 @@ async function handle(message, cap, ctx) {
     return true;
   }
 
-  // --- meetings ---
+  // --- hear a live meeting on the mic, then classify + save ---
+  if (/^(hear|listen( to)?)( a| the| my)? (meeting|call|lecture)/.test(low) || /^hear meeting/.test(low)) {
+    if (!ctx.configured) { meta("classifying a meeting needs an ANTHROPIC_API_KEY in .env (the listening itself is free)"); return true; }
+    const mins = (low.match(/(\d+)\s*min/) || [])[1];
+    const maxSeconds = mins ? Number(mins) * 60 : 300;
+    meta(`listening on the mic for up to ${Math.round(maxSeconds / 60)} min — say "stop" or press Ctrl+C in a real meeting. (Windows speech; speak clearly.)`);
+    const r = await cap.meeting.run({ maxSeconds, source: "live meeting (mic)", onChunk: (t) => process.stdout.write(theme.meta("  …" + t + "\n")) });
+    if (!r.ok) { meta("didn't catch enough to work with: " + (r.error || "no speech")); return true; }
+    await presentMeeting(cap, r.analysis, r.saved);
+    return true;
+  }
+
+  // --- classify a transcript / text you already have ---
   if (low.startsWith("minutes ") || /\b(meeting minutes|summari[sz]e (this|the) meeting)\b/.test(low)) {
-    if (!ctx.configured) { meta("meeting minutes need an ANTHROPIC_API_KEY in .env"); return true; }
+    if (!ctx.configured) { meta("meeting classification needs an ANTHROPIC_API_KEY in .env"); return true; }
     let transcript = message.replace(/^minutes\s+/i, "").trim();
     if (fs.existsSync(transcript)) transcript = fs.readFileSync(transcript, "utf8");
     if (transcript.length < 20) { meta("give me the transcript text or a path to it:  minutes <file|text>"); return true; }
-    const min = await cap.meeting.minutes(transcript);
-    say(cap.meeting.render(min));
-    const events = cap.meeting.toCalendar(min);
-    if (events.length) {
-      const dest = path.join(process.cwd(), "out", `meeting-${Date.now()}.ics`);
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
-      cap.meeting.writeIcs(dest, events, { name: min.title });
-      meta(`${events.length} dated action item(s) → calendar saved: ${dest}`);
-    }
+    const analysis = await cap.meeting.analyze(transcript);
+    const saved = cap.meeting.save(analysis, { source: "transcript" });
+    await presentMeeting(cap, analysis, saved);
+    return true;
+  }
+
+  // --- follow-ups (meetings + mails) ---
+  if (/^follow[- ]?ups?$/.test(low) || /^what('?s| is) (still )?(open|pending|due)/.test(low)) {
+    presentFollowUps(cap);
+    return true;
+  }
+  if (/^(follow up|followup|chase|remind me to follow up)\b/.test(low)) {
+    const m = message.match(/follow[- ]?up (?:with )?(.+?)(?: about (.+?))?(?: by (.+))?$/i) || [];
+    const who = (m[1] || "").trim() || null;
+    const what = (m[2] || m[1] || message).trim();
+    const due = (m[3] || "").trim() || null;
+    const r = cap.followups.addMail({ who, what, due });
+    if (r.error) { meta(r.error); return true; }
+    say(`tracked. I'll keep "${r.followUp.what}"${who ? ` (with ${who})` : ""}${due ? ` due ${due}` : ""} on your open list — type "followups" to see it. [id ${r.followUp.id.slice(-6)}]`);
+    return true;
+  }
+  if (/^done\s+\S+/.test(low)) {
+    const idPart = message.slice(5).trim();
+    const r = cap.followups.done(idPart);
+    say(r.error ? r.error : `closed: ${r.followUp.what}`);
     return true;
   }
 
@@ -197,6 +233,38 @@ async function handle(message, cap, ctx) {
   }
   meta('I\'m not sure how to handle that. Type "help" to see what I can do. (Chat needs an ANTHROPIC_API_KEY in .env.)');
   return true;
+}
+
+async function presentMeeting(cap, analysis, saved) {
+  say(cap.meeting.renderNotes(analysis));
+  const events = cap.meeting.toCalendar(analysis);
+  if (events.length) {
+    const dest = path.join(process.cwd(), "out", `meeting-${Date.now()}.ics`);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    cap.meeting.writeIcs(dest, events, { name: analysis.title });
+    meta(`${events.length} dated item(s) → calendar saved: ${dest}`);
+  }
+  if (saved && saved.opened) meta(`saved this meeting + ${saved.opened.length} follow-up(s) to your record book — type "followups" any time.`);
+}
+
+function presentFollowUps(cap) {
+  const items = cap.followups.list({ status: "open" });
+  if (!items.length) { say("nothing open — you're all caught up. 🎉"); return; }
+  const s = cap.followups.stats();
+  const order = ["overdue", "today", "soon", "later", "undated"];
+  const labels = { overdue: "OVERDUE", today: "Today", soon: "This week", later: "Later", undated: "No date" };
+  const lines = [`You have ${s.open} open follow-up(s)${s.overdue ? ` — ${s.overdue} overdue` : ""}:`];
+  for (const b of order) {
+    const grp = items.filter((f) => f.when === b);
+    if (!grp.length) continue;
+    lines.push("\n" + labels[b] + ":");
+    for (const f of grp) {
+      const tag = f.source === "mail" ? "✉" : f.kind === "notify" ? "📣" : "•";
+      lines.push(`  ${tag} ${f.what}${f.who ? ` — ${f.who}` : ""}${f.due ? ` (${String(f.due).slice(0, 10)})` : ""}${f.channel ? ` [${f.channel}]` : ""}   [id ${f.id.slice(-6)}]`);
+    }
+  }
+  lines.push('\n(close one with  done <id>)');
+  say(lines.join("\n"));
 }
 
 function fmt(o) {

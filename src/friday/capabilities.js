@@ -101,15 +101,41 @@ function createCapabilities({ llm = require("../llm/client"), approve = async ()
     return d;
   };
 
-  // Meeting companion: transcript → clean minutes (summary, decisions, action
-  // items, topics); dated action items → a calendar (.ics).
+  // Meeting intelligence: HEAR a meeting (mic), CLASSIFY it (discussed /
+  // decisions / action items / who-to-inform / follow-ups), save a record, and
+  // push dated items to a calendar (.ics).
+  const MC = () => require("../work/meetingCompanion");
   const meeting = {
-    minutes: (transcript) => require("../work/meeting").minutes(transcript, { llm }),
-    render: (min) => require("../work/meeting").renderMinutes(min),
-    toCalendar: (min, opts) => require("../work/meeting").actionItemsToEvents(min, opts),
-    writeIcs: (dest, events, opts) => require("../work/calendar").writeIcs(dest, events, opts),
-    transcribe: (opts) => require("../desktop/listen").transcribe(opts),
+    // Hear a live meeting through the mic (free, Windows System.Speech) → transcript.
+    hear: (opts = {}) => require("../desktop/listen").transcribe(opts),
     listen: (opts) => require("../desktop/listen").listen(opts),
+    // Full classification of a transcript/text.
+    analyze: (transcript) => MC().analyze(transcript, { llm }),
+    renderNotes: (a) => MC().renderNotes(a),
+    toCalendar: (a, opts) => MC().toCalendarEvents(a, opts),
+    writeIcs: (dest, events, opts) => require("../work/calendar").writeIcs(dest, events, opts),
+    // Persist the meeting and open a follow-up per action item / notification.
+    save: (a, opts) => require("../work/records").saveMeeting(a, opts),
+    // Hear → analyze → save in one call.
+    run: async (opts = {}) => {
+      const transcript = opts.transcript || (await require("../desktop/listen").transcribe(opts));
+      if (!transcript || transcript.trim().length < 15) return { ok: false, error: "nothing was heard / no transcript", transcript };
+      const analysis = await MC().analyze(transcript, { llm });
+      const saved = opts.save === false ? null : require("../work/records").saveMeeting(analysis, { source: opts.source || "meeting (mic)" });
+      return { ok: true, transcript, analysis, saved };
+    },
+  };
+
+  // Follow-up record book — meetings AND mails. A durable local log of what you
+  // still owe people; list what's open/overdue, close items, add mail follow-ups.
+  const R = () => require("../work/records");
+  const followups = {
+    list: (opts) => R().listFollowUps(opts),
+    done: (idPart) => R().markDone(idPart),
+    reopen: (idPart) => R().reopen(idPart),
+    addMail: (o) => R().addMailFollowUp(o),
+    records: () => R().listRecords(),
+    stats: () => R().stats(),
   };
 
   // Spreadsheets & tabular data.
@@ -165,7 +191,7 @@ function createCapabilities({ llm = require("../llm/client"), approve = async ()
   return {
     operateApp, manageWindows, processControl, openApp, closeApp, layouts, desktopDo,
     seeScreen, systemInfo, networkInfo,
-    meeting, sheets, documents, compose, calc, text, redact, chat,
+    meeting, followups, sheets, documents, compose, calc, text, redact, chat,
   };
 }
 
