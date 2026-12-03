@@ -53,6 +53,13 @@ records.addMailFollowUp({ subject: "Re: invoice", who: "Acme", what: "send the s
     assert.ok(n.length && /overdue/i.test(n[0]));
   });
 
+  await t("REGRESSION: digest buckets by LOCAL date, not UTC (off-by-a-day near midnight)", () => {
+    const now = () => new Date(2026, 11, 20, 1, 30, 0); // local 01:30 — UTC is the previous day in +TZ zones (e.g. IST)
+    records.addMailFollowUp({ who: "TZ", what: "due local-today", due: "2026-12-20" });
+    const d = digest.digest({ now });
+    assert.ok(d.today.some((f) => f.who === "TZ"), "a follow-up due the local date should be 'today', not UTC-shifted to 'soon'");
+  });
+
   // ---- #3 contacts / CRM-lite ----
   await t("contacts.people: aggregates who you owe, most-open first", () => {
     const ppl = contacts.people({ now: NOW });

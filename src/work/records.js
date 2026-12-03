@@ -1,7 +1,5 @@
-// Friday's RECORD BOOK — durable follow-ups from meetings and mails. This is a
-// plain local log (a notes file), NOT learning: Friday doesn't change its own
-// behaviour from it, it just remembers what you still owe people so nothing
-// falls through the cracks.
+// Friday's RECORD BOOK — durable follow-ups from meetings and mails. A plain
+// local log of what you still owe people, so nothing falls through the cracks.
 //
 // One JSON file holds two lists: `records` (each meeting or mail) and `followUps`
 // (the open/closed items pulled from them). Everything is local; override the
@@ -38,7 +36,11 @@ function id(prefix) {
   return `${prefix}_${Date.now().toString(36)}${_seq.toString(36)}`;
 }
 
-const todayIso = () => new Date().toISOString().slice(0, 10);
+// LOCAL calendar date (YYYY-MM-DD), never UTC — follow-up due dates are the
+// user's local dates, so bucketing against a UTC "today" is off by a day for
+// part of each day outside UTC.
+const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const todayIso = () => localDate();
 
 // Save a meeting (from meetingCompanion.analyze) and open a follow-up for each of
 // its action items, notifications and follow-ups. Returns { record, opened }.
@@ -73,7 +75,7 @@ function addMailFollowUp({ subject = "", who = null, what, due = null, channel =
 // List follow-ups. Default: only open ones, soonest due first, undated last.
 // Each item is tagged overdue/today/soon/later/undated for easy display.
 function listFollowUps({ status = "open", source = null, now = () => new Date() } = {}) {
-  const today = now().toISOString().slice(0, 10);
+  const today = localDate(now());
   const items = load().followUps.filter((f) => (status === "all" ? true : f.status === status) && (source ? f.source === source : true));
   const bucket = (due) => {
     if (!due) return "undated";
@@ -118,10 +120,11 @@ function listRecords() {
 }
 
 function stats({ now = () => new Date() } = {}) {
+  const st = load();
   const open = listFollowUps({ status: "open", now });
   return {
-    meetings: load().records.filter((r) => r.kind === "meeting").length,
-    mails: load().records.filter((r) => r.kind === "mail").length,
+    meetings: st.records.filter((r) => r.kind === "meeting").length,
+    mails: st.records.filter((r) => r.kind === "mail").length,
     open: open.length,
     overdue: open.filter((f) => f.when === "overdue").length,
     today: open.filter((f) => f.when === "today").length,

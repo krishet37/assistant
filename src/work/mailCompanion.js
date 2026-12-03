@@ -31,7 +31,7 @@ const TRIAGE_SCHEMA = {
 async function triage(threadText, opts = {}) {
   const llm = opts.llm || require("../llm/client");
   if (typeof threadText !== "string" || !threadText.trim()) throw new Error("the email text is required");
-  const today = opts.today || new Date().toISOString().slice(0, 10);
+  const today = opts.today || `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-${String(new Date().getDate()).padStart(2, "0")}`;
   const r = await llm.structured({
     system:
       "You triage an incoming email thread for its recipient. Be faithful to the text: only list asks, deadlines " +

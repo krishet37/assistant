@@ -53,9 +53,11 @@ const FAKE = {
     await assert.rejects(() => MC.analyze("   ", { llm: FAKE }));
   });
 
-  await t("normalize: missing arrays default to []", () => {
-    const n = MC.normalize({ summary: "x" });
+  await t("normalize: missing arrays default to [] and date fields reduce to ISO|null", () => {
+    const n = MC.normalize({ summary: "x", actionItems: [{ what: "do", due: "before launch (2026-12-05)" }, { what: "d2", due: "soon" }] });
     assert.ok(Array.isArray(n.actionItems) && Array.isArray(n.notifications) && Array.isArray(n.discussed));
+    assert.strictEqual(n.actionItems[0].due, "2026-12-05"); // ISO extracted from prose
+    assert.strictEqual(n.actionItems[1].due, null); // no ISO -> null, never prose
   });
 
   await t("renderNotes: includes the who-to-inform section", async () => {
@@ -73,12 +75,19 @@ const FAKE = {
     assert.ok(fus.some((f) => f.kind === "action" && f.who === "Sam"));
   });
 
-  await t("toCalendarEvents: only dated items become events", async () => {
+  await t("toCalendarEvents: only dated items become events; never prose", async () => {
     const a = await MC.analyze("x", { llm: FAKE });
     const ev = MC.toCalendarEvents(a);
-    // Sam's action (dated), Marketing notify (dated) — Priya's & Support's are undated
     assert.strictEqual(ev.length, 2);
-    assert.ok(ev.every((e) => /\d{4}-\d{2}-\d{2}/.test(e.start)));
+    assert.ok(ev.every((e) => /^\d{4}-\d{2}-\d{2}/.test(e.start)));
+  });
+
+  await t("REGRESSION: a bogus but regex-matching date (2026-13-45) is rejected, never reaches the calendar", () => {
+    const a = MC.normalize({ actionItems: [{ what: "bad", due: "2026-13-45" }, { what: "ok", due: "2026-12-05" }] });
+    assert.strictEqual(a.actionItems[0].due, null, "invalid date -> null");
+    assert.strictEqual(a.actionItems[1].due, "2026-12-05");
+    const ev = MC.toCalendarEvents(a);
+    assert.ok(ev.length === 1 && ev[0].start === "2026-12-05", "only the real date becomes an event");
   });
 
   await t("records.saveMeeting: opens a follow-up per flattened item", async () => {
@@ -89,31 +98,26 @@ const FAKE = {
     assert.ok(opened.every((f) => f.status === "open" && f.sourceId === record.id));
   });
 
-  await t("records.listFollowUps: sorted by due, bucketed overdue/today/soon/later/undated", () => {
+  await t("records.listFollowUps: bucketed overdue/soon/undated, undated sinks", () => {
     const now = () => new Date("2026-12-05T09:00:00Z");
     const items = R.listFollowUps({ status: "open", now });
     assert.ok(items.length >= 5);
-    // dated ones come before undated
     const firstUndated = items.findIndex((f) => !f.due);
     const lastDated = items.map((f) => !!f.due).lastIndexOf(true);
     assert.ok(firstUndated === -1 || firstUndated > lastDated, "undated sink to the bottom");
     assert.ok(items.some((f) => f.when === "overdue"), "2026-12-04 is overdue vs 12-05");
-    assert.ok(items.some((f) => f.when === "soon"), "2026-12-06 is within the week");
-    assert.ok(items.some((f) => f.when === "undated"), "Priya's & Support's items have no date");
+    assert.ok(items.some((f) => f.when === "soon"), "2026-12-06 within the week");
+    assert.ok(items.some((f) => f.when === "undated"));
   });
 
-  await t("records.addMailFollowUp: tracks a mail follow-up", () => {
+  await t("records.addMailFollowUp: tracks a mail follow-up (and requires a 'what')", () => {
     const r = R.addMailFollowUp({ subject: "Re: invoice", who: "Acme", what: "send the signed PO", due: "2026-12-10" });
     assert.ok(r.followUp && r.followUp.source === "mail" && r.followUp.who === "Acme");
-    const open = R.listFollowUps({ source: "mail" });
-    assert.ok(open.some((f) => /signed PO/.test(f.what)));
-  });
-
-  await t("records.addMailFollowUp: requires a 'what'", () => {
+    assert.ok(R.listFollowUps({ source: "mail" }).some((f) => /signed PO/.test(f.what)));
     assert.ok(R.addMailFollowUp({ who: "x" }).error);
   });
 
-  await t("records.markDone: closes a follow-up (by id suffix)", () => {
+  await t("records.markDone: closes a follow-up by id suffix", () => {
     const open = R.listFollowUps({ status: "open" });
     const target = open[0];
     const r = R.markDone(target.id.slice(-6));
@@ -123,8 +127,7 @@ const FAKE = {
 
   await t("records.stats: counts meetings, mails, open, overdue", () => {
     const s = R.stats({ now: () => new Date("2026-12-05T09:00:00Z") });
-    assert.ok(s.meetings >= 1 && s.mails >= 1 && s.open >= 1);
-    assert.ok(typeof s.overdue === "number");
+    assert.ok(s.meetings >= 1 && s.mails >= 1 && s.open >= 1 && typeof s.overdue === "number");
   });
 
   try { fs.unlinkSync(TMP); } catch {}

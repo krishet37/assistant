@@ -7,6 +7,7 @@
 //   • NOTIFICATIONS — who to inform, what to tell them, when, and how (channel)
 //   • FOLLOW-UPS — open threads to chase, with a due date
 //
+// This is the richer sibling of src/work/meeting.js (which does plain minutes).
 // The transcript is untrusted content (it came from the world through a mic), so
 // it is quarantined before the model sees it. `llm` is injected, so analyze() is
 // testable with a fake and there is exactly one way to reach the model.
@@ -75,12 +76,12 @@ const ANALYSIS_SCHEMA = {
   },
 };
 
-// analyze(transcript, { llm }) -> the full structured analysis. Never invents
-// tasks, people, or dates that aren't supported by the transcript.
+// analyze(transcript, { llm, today }) -> the full structured analysis. Never
+// invents tasks, people, or dates that aren't supported by the transcript.
 async function analyze(transcript, opts = {}) {
   const llm = opts.llm || require("../llm/client");
   if (typeof transcript !== "string" || !transcript.trim()) throw new Error("a transcript is required");
-  const today = (opts.today || new Date().toISOString().slice(0, 10));
+  const today = opts.today || localDate();
   const r = await llm.structured({
     system:
       "You turn a meeting transcript into an actionable brief. Be faithful: every decision, action item, " +
@@ -100,14 +101,29 @@ async function analyze(transcript, opts = {}) {
 }
 
 // Pull a bare ISO date (or datetime) out of a value; returns null if there's no
-// real date in it. This is the defensive net for when the model slips a phrase
-// like "before launch (2026-12-05)" or "Friday" into a date field — a date field
-// in Friday is always a clean ISO string or absent, never prose.
+// real date in it. The defensive net for when the model slips a phrase like
+// "before launch (2026-12-05)" or "Friday" into a date field — a date field in
+// Friday is always a clean ISO string or absent, never prose.
 const ISO_DATE = /\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?)?/;
+// "today" as a LOCAL calendar date (YYYY-MM-DD), never UTC — follow-up/meeting
+// dates are the user's local dates, so comparing against a UTC "today" is off by
+// a day for part of each day in any non-UTC timezone.
+function localDate(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+// A regex match isn't enough: "2026-13-45" matches but isn't a real date. Verify
+// the date part round-trips, else return null (so bogus dates never reach the
+// calendar or the buckets).
+function isRealDate(datePart) {
+  const [y, m, d] = datePart.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+}
 function cleanDate(s) {
   if (s == null) return null;
   const m = String(s).match(ISO_DATE);
-  return m ? m[0] : null;
+  if (!m) return null;
+  return isRealDate(m[0].slice(0, 10)) ? m[0] : null;
 }
 
 function normalize(r = {}) {
