@@ -181,6 +181,16 @@ function createCapabilities({ llm = require("../llm/client"), approve = async ()
     compare: (a, b, opts = {}) => require("../work/docExtract").compare(a, b, { llm, ...opts }),
   };
 
+  // PDF forms — fill a real AcroForm from data, list fields, batch-fill (offline).
+  const pdfForms = {
+    fields: (file) => require("../work/pdfForms").fields(file),
+    fill: async (file, data, opts = {}) => {
+      const dest = opts.out || path.join(outDir(), `filled-${Date.now()}.pdf`);
+      return require("../work/pdfForms").fillToFile(file, data, dest, opts);
+    },
+    fillMany: (file, rows, opts = {}) => require("../work/pdfForms").fillMany(file, rows, { outDir: opts.outDir || outDir(), ...opts }),
+  };
+
   // Meeting next-layer — per-attendee, draft the "who to inform" messages, pre-brief.
   const meetingExtras = {
     perAttendee: (analysis) => require("../work/meetingExtras").perAttendee(analysis),
@@ -249,7 +259,7 @@ function createCapabilities({ llm = require("../llm/client"), approve = async ()
   return {
     operateApp, manageWindows, processControl, openApp, closeApp, layouts, desktopDo,
     seeScreen, systemInfo, networkInfo,
-    meeting, followups, contacts, recallAll, mail, scheduling, docExtract, meetingExtras, operateReliability, sheets, documents, compose, calc, text, redact, chat,
+    meeting, followups, contacts, recallAll, mail, scheduling, docExtract, pdfForms, meetingExtras, operateReliability, sheets, documents, compose, calc, text, redact, chat,
   };
 }
 

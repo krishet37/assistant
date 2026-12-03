@@ -17,7 +17,8 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.114.0",
-    "dotenv": "^17.4.2"
+    "dotenv": "^17.4.2",
+    "pdf-lib": "^1.17.1"
   },
   "devDependencies": {
     "electron": "^33.2.1"

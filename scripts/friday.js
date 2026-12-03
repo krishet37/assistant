@@ -57,6 +57,7 @@ const HELP = `Friday can:
   • Recall:        recall <query>      (search files + meetings + mails + follow-ups)
   • Email:         triage <file|text>  (read a thread → asks, deadline, reply owed → track it)
   • Extract:       extract <file>      (pull fields from an invoice/contract/doc)
+  • PDF forms:     pdf fields <file>   (list a PDF form's fillable fields)
   • Spreadsheets:           sheet: a,b,c<newline>1,2,3   (CSV → .xlsx)
       read <file.xlsx>  (read a workbook)
   • Documents:              summarize <file>      (PDF/DOCX/TXT → gist + action items)
@@ -265,6 +266,17 @@ async function handle(message, cap, ctx) {
     if (/invoice/i.test(target)) kind = "invoice"; else if (/contract|agreement|nda/i.test(target)) kind = "contract";
     const r = kind === "invoice" ? await cap.docExtract.invoice(txt) : kind === "contract" ? await cap.docExtract.contract(txt) : await cap.docExtract.extract(txt);
     say(Object.entries(r).filter(([, v]) => v != null && (!Array.isArray(v) || v.length)).map(([k, v]) => `  ${k}: ${Array.isArray(v) ? v.join(", ") : v}`).join("\n") || "(no fields found)");
+    return true;
+  }
+
+  // --- list a PDF form's fields ---
+  if (/^pdf fields\s+\S+/.test(low)) {
+    const file = message.replace(/^pdf fields\s+/i, "").trim().replace(/^["']|["']$/g, "");
+    if (!fs.existsSync(file)) { meta("no such file: " + file); return true; }
+    try {
+      const fields = await cap.pdfForms.fields(file);
+      say(fields.length ? "Fillable fields:\n" + fields.map((f) => `  • ${f.name} (${f.type})${f.options ? ` — ${f.options.join("/")}` : ""}`).join("\n") : "(no fillable form fields in that PDF)");
+    } catch (e) { meta("couldn't read the PDF form: " + e.message); }
     return true;
   }
 
