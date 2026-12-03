@@ -181,6 +181,24 @@ function createCapabilities({ llm = require("../llm/client"), approve = async ()
     compare: (a, b, opts = {}) => require("../work/docExtract").compare(a, b, { llm, ...opts }),
   };
 
+  // Living Jarvis — hands-free voice loop that sees the screen, acts on the
+  // machine, and narrates while it speaks back.
+  const jarvis = (opts = {}) => {
+    const { createJarvis } = require("../desktop/jarvis");
+    const voice = require("../desktop/voice");
+    const j = createJarvis({
+      listen: (o) => require("../desktop/listen").listen(o),
+      speak: (text) => voice.speak(text),
+      chat: (text) => chat(text),
+      desktopDo: (text) => desktopDo(text),
+      seeScreen: () => require("../desktop/screenIntel").read(),
+      narrate: (s) => { try { opts.onState && opts.onState(s); } catch {} },
+      onEvent: opts.onEvent,
+      stopWords: opts.stopWords,
+    });
+    return j.run(opts);
+  };
+
   // PDF forms — fill a real AcroForm from data, list fields, batch-fill (offline).
   const pdfForms = {
     fields: (file) => require("../work/pdfForms").fields(file),
@@ -259,7 +277,7 @@ function createCapabilities({ llm = require("../llm/client"), approve = async ()
   return {
     operateApp, manageWindows, processControl, openApp, closeApp, layouts, desktopDo,
     seeScreen, systemInfo, networkInfo,
-    meeting, followups, contacts, recallAll, mail, scheduling, docExtract, pdfForms, meetingExtras, operateReliability, sheets, documents, compose, calc, text, redact, chat,
+    meeting, followups, contacts, recallAll, mail, scheduling, docExtract, pdfForms, meetingExtras, operateReliability, jarvis, sheets, documents, compose, calc, text, redact, chat,
   };
 }
 

@@ -62,6 +62,7 @@ const HELP = `Friday can:
       read <file.xlsx>  (read a workbook)
   • Documents:              summarize <file>      (PDF/DOCX/TXT → gist + action items)
   • Quick tools:            calc <expression>     redact <text>
+  • Jarvis mode:   jarvis              (hands-free voice: it hears, sees the screen, acts, talks back)
   • Anything else:          just ask — Friday will answer.
 Type "exit" to quit.`;
 
@@ -253,6 +254,15 @@ async function handle(message, cap, ctx) {
     if (triage.suggestedActions.length) L.push("Suggested: " + triage.suggestedActions.join("; "));
     say(L.join("\n"));
     if (followUp) meta(`tracked a follow-up [id ${followUp.id.slice(-6)}]. Say "draft a reply" and paste the thread to get a draft.`);
+    return true;
+  }
+
+  // --- Jarvis mode: hands-free voice loop ---
+  if (/^(jarvis|hey friday|voice mode)$/.test(low)) {
+    if (!ctx.configured) { meta("Jarvis mode's chat needs an ANTHROPIC_API_KEY in .env (listening/acting work without it)"); return true; }
+    meta("Jarvis mode — listening on the mic. Speak; say \"stop listening\" to end. (Windows speech.)");
+    const r = await cap.jarvis({ greeting: "I'm listening.", onState: (s) => process.stdout.write(theme.meta(`  [${s.state}] ${s.sub || ""}\n`)) });
+    meta(`done — ${r.turns} exchange(s).`);
     return true;
   }
 
