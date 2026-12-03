@@ -181,6 +181,21 @@ function createCapabilities({ llm = require("../llm/client"), approve = async ()
     compare: (a, b, opts = {}) => require("../work/docExtract").compare(a, b, { llm, ...opts }),
   };
 
+  // Meeting next-layer — per-attendee, draft the "who to inform" messages, pre-brief.
+  const meetingExtras = {
+    perAttendee: (analysis) => require("../work/meetingExtras").perAttendee(analysis),
+    draftNotifications: (analysis, opts = {}) => require("../work/meetingExtras").draftNotifications(analysis, { llm, ...opts }),
+    preBrief: (names, opts) => require("../work/meetingExtras").preBrief(names, opts),
+  };
+
+  // operateApp reliability — verify an action landed, retry a flaky op, dry-run a goal.
+  const operateReliability = {
+    verify: (window, expects, opts) => require("../desktop/operateReliability").verifyPresent(window, expects, opts),
+    withVerify: (runOp, opts) => require("../desktop/operateReliability").withVerify(runOp, opts),
+    withRetry: (fn, opts) => require("../desktop/operateReliability").withRetry(fn, opts),
+    preview: (goal, opts) => require("../desktop/operateReliability").planPreview(goal, opts),
+  };
+
   // Spreadsheets & tabular data.
   const sheets = {
     writeFromCsv: (csv, dest) => {
@@ -234,7 +249,7 @@ function createCapabilities({ llm = require("../llm/client"), approve = async ()
   return {
     operateApp, manageWindows, processControl, openApp, closeApp, layouts, desktopDo,
     seeScreen, systemInfo, networkInfo,
-    meeting, followups, contacts, recallAll, mail, scheduling, docExtract, sheets, documents, compose, calc, text, redact, chat,
+    meeting, followups, contacts, recallAll, mail, scheduling, docExtract, meetingExtras, operateReliability, sheets, documents, compose, calc, text, redact, chat,
   };
 }
 

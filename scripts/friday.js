@@ -268,6 +268,14 @@ async function handle(message, cap, ctx) {
     return true;
   }
 
+  // --- dry-run preview of a machine goal (says what it WOULD do) ---
+  if (/^(preview|dry[- ]?run)\s+\S+/.test(low)) {
+    const goal = message.replace(/^(preview|dry[- ]?run)\s+/i, "").trim();
+    const p = cap.operateReliability.preview(goal);
+    say(`${p.wouldDo}. ${p.note}`);
+    return true;
+  }
+
   // --- machine control via the deterministic plain-English router ---
   // (approvals for anything that changes the machine are already gated inside
   // the capability set — it prompts you y/n before it acts.)
@@ -298,7 +306,11 @@ async function presentMeeting(cap, analysis, saved) {
     cap.meeting.writeIcs(dest, events, { name: analysis.title });
     meta(`${events.length} dated item(s) → calendar saved: ${dest}`);
   }
+  const extras = require("../src/work/meetingExtras");
+  const per = extras.perAttendee(analysis);
+  if (per.length) meta("Per person:\n" + extras.renderPerAttendee(per).split("\n").map((l) => "    " + l).join("\n"));
   if (saved && saved.opened) meta(`saved this meeting + ${saved.opened.length} follow-up(s) to your record book — type "followups" any time.`);
+  if ((analysis.notifications || []).length) meta(`say "draft notifications" to get ready-to-send messages for the ${analysis.notifications.length} people to inform.`);
 }
 
 function presentFollowUps(cap) {
