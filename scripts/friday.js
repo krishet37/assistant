@@ -63,6 +63,7 @@ const HELP = `Friday can:
   • Documents:              summarize <file>      (PDF/DOCX/TXT → gist + action items)
   • Quick tools:            calc <expression>     redact <text>
   • Jarvis mode:   jarvis              (hands-free voice: it hears, sees the screen, acts, talks back)
+  • Autopilot:     do <goal>           (plans + drives multiple apps to finish it; "preview do <goal>" to see the plan first)
   • Anything else:          just ask — Friday will answer.
 Type "exit" to quit.`;
 
@@ -254,6 +255,18 @@ async function handle(message, cap, ctx) {
     if (triage.suggestedActions.length) L.push("Suggested: " + triage.suggestedActions.join("; "));
     say(L.join("\n"));
     if (followUp) meta(`tracked a follow-up [id ${followUp.id.slice(-6)}]. Say "draft a reply" and paste the thread to get a draft.`);
+    return true;
+  }
+
+  // --- autopilot: plan + drive multiple apps to a goal ---
+  if (/^(preview )?do\s+\S+/.test(low) && !/^do (it|that|this)\b/.test(low)) {
+    if (!ctx.configured) { meta("autopilot's planner needs an ANTHROPIC_API_KEY in .env"); return true; }
+    const dry = /^preview /.test(low);
+    const goal = message.replace(/^(preview )?do\s+/i, "").trim();
+    const r = await cap.autopilot(goal, { dryRun: dry, onState: (s) => process.stdout.write(theme.meta(`  [${s.state}] ${s.sub || ""}\n`)) });
+    if (r.dryRun) { say("Plan:\n" + r.plan.map((s, i) => `  ${i + 1}. ${s.app}: ${s.goal}`).join("\n") + `\n\n${r.note}`); return true; }
+    if (r.ok) say(`Done — ${r.steps} step(s): ${r.done.map((d) => d.app).join(" → ")}.`);
+    else meta(`stopped at ${r.failedAt} (step ${r.atStep})${r.unverified ? " — couldn't confirm it landed" : ""}: ${r.note}`);
     return true;
   }
 

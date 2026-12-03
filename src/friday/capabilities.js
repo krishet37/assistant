@@ -199,6 +199,16 @@ function createCapabilities({ llm = require("../llm/client"), approve = async ()
     return j.run(opts);
   };
 
+  // "Just do it" autonomy — plan an app-by-app route to a goal, drive each app,
+  // verify each step, narrate. dryRun previews the plan.
+  const autopilot = (goal, opts = {}) => require("../desktop/autoOperate").run(goal, {
+    llm,
+    operate: (g, o) => operateApp(g, o),
+    verify: (win, expects) => require("../desktop/operateReliability").verifyPresent(win, expects),
+    narrate: (s) => { try { opts.onState && opts.onState(s); } catch {} },
+    approve: opts.approve || approve, onEvent: opts.onEvent, dryRun: opts.dryRun, closeWhenDone: opts.closeWhenDone,
+  });
+
   // PDF forms — fill a real AcroForm from data, list fields, batch-fill (offline).
   const pdfForms = {
     fields: (file) => require("../work/pdfForms").fields(file),
@@ -277,7 +287,7 @@ function createCapabilities({ llm = require("../llm/client"), approve = async ()
   return {
     operateApp, manageWindows, processControl, openApp, closeApp, layouts, desktopDo,
     seeScreen, systemInfo, networkInfo,
-    meeting, followups, contacts, recallAll, mail, scheduling, docExtract, pdfForms, meetingExtras, operateReliability, jarvis, sheets, documents, compose, calc, text, redact, chat,
+    meeting, followups, contacts, recallAll, mail, scheduling, docExtract, pdfForms, meetingExtras, operateReliability, jarvis, autopilot, sheets, documents, compose, calc, text, redact, chat,
   };
 }
 
