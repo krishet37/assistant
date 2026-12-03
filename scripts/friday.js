@@ -55,6 +55,7 @@ const HELP = `Friday can:
   • People:        contacts            (who you owe things to)
                    contact <name>      (what's open with them)
   • Screen help:   copilot             (look at the screen, offer to fill a form / explain an error)
+  • Live captions: caption [to <lang>] (subtitle what's being said on the mic; add "to Hindi" to translate)
   • Recall:        recall <query>      (search files + meetings + mails + follow-ups)
   • Email:         triage <file|text>  (read a thread → asks, deadline, reply owed → track it)
   • Extract:       extract <file>      (pull fields from an invoice/contract/doc)
@@ -220,6 +221,17 @@ async function handle(message, cap, ctx) {
     const idPart = message.slice(5).trim();
     const r = cap.followups.done(idPart);
     say(r.error ? r.error : `closed: ${r.followUp.what}`);
+    return true;
+  }
+
+  // --- live captions / translation ---
+  if (/^caption\b/.test(low) || /^(subtitle|live caption)/.test(low)) {
+    const m = message.match(/\bto\s+([a-z]+)\s*$/i);
+    const to = m ? m[1] : null;
+    if (to && !ctx.configured) { meta("translation needs an ANTHROPIC_API_KEY in .env (captions without translation are free)"); return true; }
+    meta(`live captions on the mic${to ? ` → translating to ${to}` : ""}. Speak; silence ends it. (Windows speech.)`);
+    const r = await cap.liveCaption({ to, maxSeconds: 120, onCaption: (line) => process.stdout.write(theme.meta("  » ") + (line.translated ? theme.fridayText(line.text) + theme.meta(`  (${line.original})`) : line.text) + "\n") });
+    meta(`captured ${r.lines.length} line(s).`);
     return true;
   }
 

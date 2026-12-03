@@ -199,6 +199,22 @@ function createCapabilities({ llm = require("../llm/client"), approve = async ()
     return j.run(opts);
   };
 
+  // Live captioning & translation — subtitle speech live, optionally translate.
+  const liveCaption = (opts = {}) => {
+    const { createLiveCaption } = require("../desktop/liveCaption");
+    const lc = createLiveCaption({
+      listen: (o) => require("../desktop/listen").listen(o),
+      to: opts.to || null,
+      translate: (txt, to) => require("../work/textStudio").transform(txt, { op: "translate", to }).then((r) => r.output),
+      emit: (line, lines) => {
+        try { opts.onCaption && opts.onCaption(line, lines); } catch {}
+        try { require("../desktop/overlayBridge").write({ subtitle: lines.map((l) => l.text).join("   ") }); } catch {}
+      },
+      onEvent: opts.onEvent, turnTimeoutSec: opts.turnTimeoutSec, maxLines: opts.maxLines,
+    });
+    return opts.returnController ? lc : lc.run(opts);
+  };
+
   // Live screen copilot — watch the screen, offer to fill a form or explain an
   // error (no learning in Friday, so no repeat nudges).
   const screenCopilot = {
@@ -294,7 +310,7 @@ function createCapabilities({ llm = require("../llm/client"), approve = async ()
   return {
     operateApp, manageWindows, processControl, openApp, closeApp, layouts, desktopDo,
     seeScreen, systemInfo, networkInfo,
-    meeting, followups, contacts, recallAll, mail, scheduling, docExtract, pdfForms, meetingExtras, operateReliability, jarvis, autopilot, screenCopilot, sheets, documents, compose, calc, text, redact, chat,
+    meeting, followups, contacts, recallAll, mail, scheduling, docExtract, pdfForms, meetingExtras, operateReliability, jarvis, autopilot, screenCopilot, liveCaption, sheets, documents, compose, calc, text, redact, chat,
   };
 }
 
