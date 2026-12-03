@@ -56,6 +56,7 @@ const HELP = `Friday can:
                    contact <name>      (what's open with them)
   • Recall:        recall <query>      (search files + meetings + mails + follow-ups)
   • Email:         triage <file|text>  (read a thread → asks, deadline, reply owed → track it)
+  • Extract:       extract <file>      (pull fields from an invoice/contract/doc)
   • Spreadsheets:           sheet: a,b,c<newline>1,2,3   (CSV → .xlsx)
       read <file.xlsx>  (read a workbook)
   • Documents:              summarize <file>      (PDF/DOCX/TXT → gist + action items)
@@ -251,6 +252,19 @@ async function handle(message, cap, ctx) {
     if (triage.suggestedActions.length) L.push("Suggested: " + triage.suggestedActions.join("; "));
     say(L.join("\n"));
     if (followUp) meta(`tracked a follow-up [id ${followUp.id.slice(-6)}]. Say "draft a reply" and paste the thread to get a draft.`);
+    return true;
+  }
+
+  // --- document field extraction ---
+  if (/^extract\s+\S+/.test(low)) {
+    if (!ctx.configured) { meta("extraction needs an ANTHROPIC_API_KEY in .env"); return true; }
+    const target = message.slice(8).trim().replace(/^["']|["']$/g, "");
+    let txt = target, kind = null;
+    if (fs.existsSync(target)) { try { txt = (await cap.documents.read(target)).text || cap.documents.read(target); } catch { txt = fs.readFileSync(target, "utf8"); } }
+    if (typeof txt !== "string") txt = String(txt);
+    if (/invoice/i.test(target)) kind = "invoice"; else if (/contract|agreement|nda/i.test(target)) kind = "contract";
+    const r = kind === "invoice" ? await cap.docExtract.invoice(txt) : kind === "contract" ? await cap.docExtract.contract(txt) : await cap.docExtract.extract(txt);
+    say(Object.entries(r).filter(([, v]) => v != null && (!Array.isArray(v) || v.length)).map(([k, v]) => `  ${k}: ${Array.isArray(v) ? v.join(", ") : v}`).join("\n") || "(no fields found)");
     return true;
   }
 

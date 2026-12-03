@@ -163,6 +163,24 @@ function createCapabilities({ llm = require("../llm/client"), approve = async ()
     },
   };
 
+  // Scheduling intelligence — free/busy, find a slot, day plan (deterministic).
+  const scheduling = {
+    freeSlots: (events, opts) => require("../work/scheduling").freeSlots(events, opts),
+    findSlot: (events, opts) => require("../work/scheduling").findSlot(events, opts),
+    dayPlan: (events, opts) => require("../work/scheduling").dayPlan(events, opts),
+    busy: (events, opts) => require("../work/scheduling").busy(events, opts),
+    fromIcs: (ics) => require("../work/scheduling").fromIcs(ics),
+  };
+
+  // Document structured-extraction — field table from an invoice/contract/form,
+  // and a meaning-compare of two versions.
+  const docExtract = {
+    extract: (text, opts = {}) => require("../work/docExtract").extract(text, { llm, ...opts }),
+    invoice: (text, opts = {}) => require("../work/docExtract").extractInvoice(text, { llm, ...opts }),
+    contract: (text, opts = {}) => require("../work/docExtract").extractContract(text, { llm, ...opts }),
+    compare: (a, b, opts = {}) => require("../work/docExtract").compare(a, b, { llm, ...opts }),
+  };
+
   // Spreadsheets & tabular data.
   const sheets = {
     writeFromCsv: (csv, dest) => {
@@ -216,7 +234,7 @@ function createCapabilities({ llm = require("../llm/client"), approve = async ()
   return {
     operateApp, manageWindows, processControl, openApp, closeApp, layouts, desktopDo,
     seeScreen, systemInfo, networkInfo,
-    meeting, followups, contacts, recallAll, mail, sheets, documents, compose, calc, text, redact, chat,
+    meeting, followups, contacts, recallAll, mail, scheduling, docExtract, sheets, documents, compose, calc, text, redact, chat,
   };
 }
 
