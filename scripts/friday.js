@@ -54,6 +54,7 @@ const HELP = `Friday can:
       done <id>                (close a follow-up)
   • People:        contacts            (who you owe things to)
                    contact <name>      (what's open with them)
+  • Screen help:   copilot             (look at the screen, offer to fill a form / explain an error)
   • Recall:        recall <query>      (search files + meetings + mails + follow-ups)
   • Email:         triage <file|text>  (read a thread → asks, deadline, reply owed → track it)
   • Extract:       extract <file>      (pull fields from an invoice/contract/doc)
@@ -219,6 +220,13 @@ async function handle(message, cap, ctx) {
     const idPart = message.slice(5).trim();
     const r = cap.followups.done(idPart);
     say(r.error ? r.error : `closed: ${r.followUp.what}`);
+    return true;
+  }
+
+  // --- live screen copilot ---
+  if (/^(copilot|watch screen|what('?s| is) actionable)$/.test(low)) {
+    const r = await cap.screenCopilot.tick();
+    say(r.suggestions.length ? r.suggestions.map((s) => `  (noticed) ${s.text}`).join("\n") : "Nothing on screen needs me right now.");
     return true;
   }
 

@@ -199,6 +199,13 @@ function createCapabilities({ llm = require("../llm/client"), approve = async ()
     return j.run(opts);
   };
 
+  // Live screen copilot — watch the screen, offer to fill a form or explain an
+  // error (no learning in Friday, so no repeat nudges).
+  const screenCopilot = {
+    inspect: (screen) => require("../desktop/screenCopilot").inspect(screen),
+    tick: (opts = {}) => require("../desktop/screenCopilot").tick({ read: () => require("../desktop/screenIntel").read(), repeats: [], ...opts }),
+  };
+
   // "Just do it" autonomy — plan an app-by-app route to a goal, drive each app,
   // verify each step, narrate. dryRun previews the plan.
   const autopilot = (goal, opts = {}) => require("../desktop/autoOperate").run(goal, {
@@ -287,7 +294,7 @@ function createCapabilities({ llm = require("../llm/client"), approve = async ()
   return {
     operateApp, manageWindows, processControl, openApp, closeApp, layouts, desktopDo,
     seeScreen, systemInfo, networkInfo,
-    meeting, followups, contacts, recallAll, mail, scheduling, docExtract, pdfForms, meetingExtras, operateReliability, jarvis, autopilot, sheets, documents, compose, calc, text, redact, chat,
+    meeting, followups, contacts, recallAll, mail, scheduling, docExtract, pdfForms, meetingExtras, operateReliability, jarvis, autopilot, screenCopilot, sheets, documents, compose, calc, text, redact, chat,
   };
 }
 
