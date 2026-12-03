@@ -52,6 +52,10 @@ const HELP = `Friday can:
       followups                (what's still open — overdue first)
       follow up with <who> about <what> [by <date>]   (track a mail follow-up)
       done <id>                (close a follow-up)
+  • People:        contacts            (who you owe things to)
+                   contact <name>      (what's open with them)
+  • Recall:        recall <query>      (search files + meetings + mails + follow-ups)
+  • Email:         triage <file|text>  (read a thread → asks, deadline, reply owed → track it)
   • Spreadsheets:           sheet: a,b,c<newline>1,2,3   (CSV → .xlsx)
       read <file.xlsx>  (read a workbook)
   • Documents:              summarize <file>      (PDF/DOCX/TXT → gist + action items)
@@ -211,6 +215,42 @@ async function handle(message, cap, ctx) {
     const idPart = message.slice(5).trim();
     const r = cap.followups.done(idPart);
     say(r.error ? r.error : `closed: ${r.followUp.what}`);
+    return true;
+  }
+
+  // --- contacts / CRM-lite ---
+  if (/^contacts$/.test(low)) {
+    const ppl = cap.contacts.people();
+    if (!ppl.length) { say("no one on your list yet — follow-ups with a named person show up here."); return true; }
+    say("People you owe things to:\n" + ppl.map((p) => `  • ${p.name} — ${p.open} open${p.overdue ? ` (${p.overdue} overdue)` : ""}`).join("\n"));
+    return true;
+  }
+  if (/^(contact|owe|who do i owe)\s+\S+/.test(low)) {
+    const name = message.replace(/^(contact|owe|who do i owe)\s+/i, "").trim();
+    say(cap.contacts.render(cap.contacts.person(name)));
+    return true;
+  }
+
+  // --- universal recall ---
+  if (/^(recall|find anything|search)\s+\S+/.test(low)) {
+    const q = message.replace(/^(recall|find anything|search)\s+/i, "").trim();
+    const r = cap.recallAll(q);
+    say(require("../src/work/universalRecall").render(r));
+    return true;
+  }
+
+  // --- email triage ---
+  if (/^triage\s+\S+/.test(low) || /^(read|check) (this )?email\b/.test(low)) {
+    if (!ctx.configured) { meta("email triage needs an ANTHROPIC_API_KEY in .env"); return true; }
+    let thread = message.replace(/^(triage|read email|check email|read this email|check this email)\s*/i, "").trim();
+    if (fs.existsSync(thread)) thread = fs.readFileSync(thread, "utf8");
+    if (thread.length < 15) { meta("paste the email text or give a path:  triage <file|text>"); return true; }
+    const { triage, followUp } = await cap.mail.triageAndTrack(thread);
+    const L = [`Subject: ${triage.subject}${triage.from ? `  ·  from ${triage.from}` : ""}`, triage.gist, `Priority: ${triage.priority}${triage.needsReply ? " · reply owed" : ""}${triage.deadline ? ` · by ${triage.deadline}` : ""}`];
+    if (triage.asks.length) L.push("Asks:\n  - " + triage.asks.map((a) => a.what).join("\n  - "));
+    if (triage.suggestedActions.length) L.push("Suggested: " + triage.suggestedActions.join("; "));
+    say(L.join("\n"));
+    if (followUp) meta(`tracked a follow-up [id ${followUp.id.slice(-6)}]. Say "draft a reply" and paste the thread to get a draft.`);
     return true;
   }
 

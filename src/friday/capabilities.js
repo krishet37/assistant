@@ -136,6 +136,31 @@ function createCapabilities({ llm = require("../llm/client"), approve = async ()
     addMail: (o) => R().addMailFollowUp(o),
     records: () => R().listRecords(),
     stats: () => R().stats(),
+    digest: (opts) => require("../work/followupDigest").digest(opts),
+    render: (opts) => require("../work/followupDigest").render(require("../work/followupDigest").digest(opts)),
+    nudges: (opts) => require("../work/followupDigest").nudges(opts),
+  };
+
+  // Contacts / CRM-lite over the record book — who you owe things to.
+  const contacts = {
+    people: (opts) => require("../work/contacts").people(opts),
+    person: (name, opts) => require("../work/contacts").person(name, opts),
+    render: (p) => require("../work/contacts").render(p),
+  };
+
+  // Universal recall — one search across files + meeting/mail records + follow-ups.
+  const recallAll = (query, opts = {}) => require("../work/universalRecall").search(query, opts);
+
+  // Email companion — read a thread: triage, draft a reply (never sends), track.
+  const mail = {
+    triage: (thread, opts = {}) => require("../work/mailCompanion").triage(thread, { llm, ...opts }),
+    draftReply: (thread, opts = {}) => require("../work/mailCompanion").draftReply(thread, { llm, ...opts }),
+    triageAndTrack: async (thread, opts = {}) => {
+      const MC = require("../work/mailCompanion");
+      const tri = await MC.triage(thread, { llm, ...opts });
+      const saved = opts.track === false ? null : R().addMailFollowUp(MC.toFollowUp(tri));
+      return { triage: tri, followUp: saved && saved.followUp };
+    },
   };
 
   // Spreadsheets & tabular data.
@@ -191,7 +216,7 @@ function createCapabilities({ llm = require("../llm/client"), approve = async ()
   return {
     operateApp, manageWindows, processControl, openApp, closeApp, layouts, desktopDo,
     seeScreen, systemInfo, networkInfo,
-    meeting, followups, sheets, documents, compose, calc, text, redact, chat,
+    meeting, followups, contacts, recallAll, mail, sheets, documents, compose, calc, text, redact, chat,
   };
 }
 
