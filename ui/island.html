@@ -134,27 +134,26 @@
 </style>
 </head>
 <body>
-  <div class="brand">S E R G I O</div>
-  <div class="wall">Dynamic Island &middot; <b>summon it, it morphs to what he's doing, expands full-screen when needed</b></div>
+  <div class="brand">F R I D A Y</div>
+  <div class="wall">Dynamic Island &middot; <b>summon it, it morphs to what Friday's doing, expands full-screen when needed</b></div>
 
   <div class="stage"><div id="island" class="island hidden"></div></div>
 
   <div class="scrim" id="scrim"></div>
   <div class="panel" id="panel">
-    <div class="top"><div class="orb think"></div><div class="col"><div class="label">Friday</div><div class="sub">AI video — free options</div></div><button class="close" id="closePanel">&times;</button></div>
+    <div class="top"><div class="orb speak"></div><div class="col"><div class="label">Friday</div><div class="sub">Beta launch sync — classified</div></div><button class="close" id="closePanel">&times;</button></div>
     <div class="content">
-      <div class="card"><h4>You asked</h4><p>“Make a 10-second AI video of a cat surfing.”</p>
-        <div style="margin-top:10px"><span class="pill2">can't build this</span><span class="pill2">needs a service</span><span class="pill2">researched free options</span></div></div>
+      <div class="card"><h4>You said</h4><p>“Friday, hear this meeting and make notes.”</p>
+        <div style="margin-top:10px"><span class="pill2">heard 14 min</span><span class="pill2">classified</span><span class="pill2">12 follow-ups tracked</span><span class="pill2">calendar saved</span></div></div>
       <div class="card">
-        <h4>What I found <span class="rec">· recommendation: try Kling first</span></h4>
-        <div class="opt"><div class="name">Kling AI</div><div class="meta">no card · ~66 free credits/day · the only one any source says allows <b>10-second</b> free clips, possibly watermark-free (sources disagree).</div></div>
-        <div class="opt"><div class="name">Run locally</div><div class="meta">Wan 2.x / LTX-Video in a free Hugging Face Space — the only clearly <b>watermark-free, unlimited</b> route if you have the GPU.</div></div>
-        <div class="opt"><div class="name">PixVerse / Vidu</div><div class="meta">free daily credits, 720p, ~5–8s, watermarked — good for volume.</div></div>
-        <div class="sources">sources · atlascloud.ai · wavespeed.ai · pexo.ai — numbers disagree, verify on each pricing page</div>
+        <h4>What came out of it</h4>
+        <div class="opt"><div class="name">Decisions</div><div class="meta">Beta ships <b>Fri Dec 5</b> if QA is clean · CSV export cut to v1.1.</div></div>
+        <div class="opt"><div class="name">Action items</div><div class="meta"><b>Dana</b> — billing fix → staging (Dec 4) · <b>Marcus</b> — run the deploy (Dec 5) · <b>Priya</b> — review notes.</div></div>
+        <div class="opt"><div class="name">Who to inform</div><div class="meta"><b>Support</b>: CSV not in beta · <b>Acme</b>: billing fixed · <b>Marketing</b>: final scope — each with when &amp; how.</div></div>
       </div>
-      <div class="card"><h4>My plan — I operate it, you stay in control</h4>
-        <p>Open Kling (gated) → <b>you</b> sign in with Friday's Google account · no card, no CAPTCHA solving by me → I enter the prompt &amp; generate, confirming each step → I hand you the clip.</p>
-        <div class="chips"><div class="chip deny">Not now</div><div class="chip approve">Go ahead</div></div>
+      <div class="card"><h4>Tracked for you — nothing slips</h4>
+        <p><span class="rec">2 overdue</span> · 6 due this week. Say <b>“what's open with Acme?”</b> or <b>“draft the notifications.”</b></p>
+        <div class="chips"><div class="chip deny">Later</div><div class="chip approve">Draft the messages</div></div>
       </div>
     </div>
     <div class="ask">
@@ -176,13 +175,15 @@
     idle:{w:188,h:40,r:()=>row(orb('')+lbl('Friday','standing by'))},
     listening:{w:252,h:44,r:()=>row(orb('')+lbl('Listening','')+right(wave()))},
     thinking:{w:232,h:44,r:()=>row(orb('think')+lbl('Thinking','')+right(dots()))},
-    speaking:{w:308,h:46,r:()=>row(orb('speak')+col('Friday','“Node 26 is the current LTS — open the docs?”'))},
-    research:{w:372,h:150,x:1,r:()=>exp(orb('think')+lbl('Researching free options','')+expandBtn(),
-      '<div class="msg"><b>AI video, no card:</b> Kling allows ~10s free clips; run Wan/LTX locally for guaranteed no-watermark.</div><div class="sources">pika.art · klingai.com · +2 — expand for details</div>')},
+    speaking:{w:324,h:46,r:()=>row(orb('speak')+col('Friday','“Beta ships Friday — 3 people to inform. Want the drafts?”'))},
+    acting:{w:336,h:46,r:()=>row(orb('think')+col('Autopilot','Excel → reading the totals…')+right(dots()))},
+    caption:{w:360,h:46,r:()=>row(orb('speak')+col('नमस्ते सब लोग','Hello everyone  ·  live translation'))},
+    research:{w:384,h:150,x:1,r:()=>exp(orb('speak')+lbl('Meeting classified','')+expandBtn(),
+      '<div class="msg"><b>Beta launch sync:</b> ship Dec 5 if QA clean · CSV cut to v1.1 · inform Support, Acme, Marketing.</div><div class="sources">12 follow-ups tracked · calendar saved · expand for the full brief</div>')},
     approval:{w:372,h:160,x:1,warn:1,r:()=>exp(orb('warn')+lbl('Approve action?',''),
-      '<div class="task"><span class="k">connect Wi-Fi</span>&nbsp;“<b>Home-5G</b>”&nbsp;<span class="k">· password hidden</span></div><div class="chips"><div class="chip deny">Deny</div><div class="chip approve">Approve</div></div>')},
-    alert:{w:328,h:64,warn:1,r:()=>row(orb('warn')+col('Heads up','Battery at 18% and not charging.'))},
-    done:{w:280,h:46,r:()=>row(orb('speak')+col('Done','Organised 42 files into 5 folders.'))},
+      '<div class="task"><span class="k">close app</span>&nbsp;“<b>Chrome</b>”&nbsp;<span class="k">· ~820 MB freed</span></div><div class="chips"><div class="chip deny">Deny</div><div class="chip approve">Approve</div></div>')},
+    alert:{w:344,h:64,warn:1,r:()=>row(orb('warn')+col('Heads up','2 follow-ups overdue · 1 with Acme.'))},
+    done:{w:300,h:46,r:()=>row(orb('speak')+col('Done','Filled the PDF form · 3 fields.'))},
   };
   const row=i=>'<div class="row">'+i+'</div>', orb=c=>'<div class="orb '+c+'"></div>';
   const lbl=(a,b)=>'<div class="col"><div class="label">'+esc(a)+'</div>'+(b?'<div class="sub">'+esc(b)+'</div>':'')+'</div>';
@@ -215,7 +216,7 @@
   const cont=document.getElementById('controls');
   const call=document.createElement('button'); call.textContent='◉ Call Friday'; call.className='primary';
   call.onclick=()=>{ shown?dismiss():summon(); call.textContent=shown?'◉ Call Friday':'✕ Dismiss'; }; cont.appendChild(call);
-  ['idle','listening','thinking','speaking','research','approval','alert','done'].forEach(n=>{
+  ['idle','listening','thinking','speaking','acting','caption','research','approval','alert','done'].forEach(n=>{
     const b=document.createElement('button'); b.textContent=n; b.dataset.s=n;
     b.onclick=()=>{ summon(); call.textContent='✕ Dismiss'; set(n); }; cont.appendChild(b); });
   const full=document.createElement('button'); full.textContent='⤢ full-screen'; full.onclick=openPanel; cont.appendChild(full);
