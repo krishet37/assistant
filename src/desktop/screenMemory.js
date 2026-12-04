@@ -12,7 +12,7 @@ const fs = require("fs");
 const path = require("path");
 
 function file() {
-  return process.env.FRIDAY_SCREEN_MEMORY_FILE || path.join(process.cwd(), "data", "friday", "screen-memory.jsonl");
+  return process.env.FRIDAY_SCREEN_MEMORY_FILE || require("../friday/paths").dataPath("friday", "screen-memory.jsonl");
 }
 
 function load() {

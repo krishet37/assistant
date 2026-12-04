@@ -1,52 +1,88 @@
 # Friday
 
-A fixed, helpful desktop assistant for Windows. Friday has a set of solid skills
-and uses them well — it **does not learn, grow, or build new tools**. What it can
-do today is what it can do, full stop.
+A desktop assistant for Windows that runs on a **local AI model**, so your meetings,
+mail and files stay on your PC. It speaks **English, Hindi and Hinglish**.
 
-## What Friday can do
+## What Friday does
 
-- **Control your machine (plain English).** Arrange and snap windows, free up RAM
-  by closing memory hogs, open an app and work inside it, close/minimize/maximize
-  apps, and save & restore window layouts. It sees real UI elements (free, via
-  Windows UI Automation) and acts on them — anything that changes your machine is
-  gated behind a yes/no prompt first.
-- **See your screen.** Read what's on screen, list open windows, report system and
-  network info.
-- **Meetings.** Turn a meeting transcript into clean minutes — summary, decisions,
-  action items (with owners and due dates) and topics — and drop dated action
-  items into a calendar (`.ics`) you can import anywhere.
-- **Spreadsheets & data.** Build a real `.xlsx` from CSV, read a workbook, and
-  filter/sort/dedupe/aggregate tabular data.
-- **Documents.** Summarize a PDF/DOCX/TXT into a gist, key points and action items.
-- **Quick tools.** A calculator, text utilities, and PII redaction.
-- **Chat.** Ask it anything; it answers.
+- **Meetings → summary + actions both ways.** After every meeting you get a summary,
+  decisions, and the action items split into **you owe**, **owed to you**, between
+  others (FYI), and no owner yet. Each item has a date, a calendar file (.ics) and a
+  follow-up you can track and close. Long meetings are read in parts, so the end of a
+  one-hour call isn't dropped.
+  - `hear meeting` listens on the mic and saves the transcript as it goes (ENTER stops).
+  - `minutes <file>` reads a Teams/Zoom/Meet transcript (.vtt, .srt, .docx, .txt).
+    Those have real speaker names, so this is the most accurate route for calls.
+- **Follow-ups both ways.** `followups`, `i owe`, `owed to me`,
+  `waiting on Rahul for the invoice by Friday`, `chase <id>` (drafts a polite reminder),
+  `contacts` (per person: you owe them / they owe you).
+- **Outlook (classic desktop).** `mail sync` reads Inbox, Sent Items and Calendar. Friday
+  works out which mails need your reply, who you're waiting on, deadlines written in the
+  text ("by Friday", "kal tak"), and who you talk to most. `draft reply <n>` writes a
+  reply in the email's own language. **Friday only saves drafts. It never sends mail.**
+- **Dashboard.** `dashboard`, or `npm run island` → http://127.0.0.1:4917/dashboard: you
+  owe, owed to you, mails to answer, waiting on replies, today's meetings, mail in vs out
+  over 14 days. Labels in English, Hindi or Hinglish.
+- **Language.** Type commands in Hinglish or Hindi ("kya pending hai", "mujhe kisse kya
+  milna hai", "dashboard dikhao"). Summaries and drafts come back in the language you
+  wrote in, or the one you pick with `language hinglish`.
+- **Habits, with permission.** Friday notices what you do after meetings: emailing the
+  recap to attendees, updating a tracker file, opening the dashboard. Once the same
+  thing has followed 3+ meetings, Friday asks whether to start offering it. After that it
+  offers it after each matching meeting and runs it only on your "yes" each time.
+  `habits` lists them; `forget habit <id>` stops one.
+- **Files, safely.** `edit <file>: replace "old" with "new"`, `append to <file>: …`,
+  `create file …`, `open for edit <file.docx>`. Friday shows the change, asks, and
+  **copies the original into backups first**. The copy, and any file, is deleted only when
+  you say so. `delete <file>` moves it to backups (recoverable); `backups`, `restore <id>`,
+  `delete backup <id>`.
+- **Also:** machine control in plain English (windows, RAM, apps), screen reading, PDF
+  forms, spreadsheets, document summaries, calculator, PII redaction, chat.
 
-## Running it
+Type `help` inside Friday for every command.
+
+## Setup
 
 ```sh
 npm install
-cp .env.example .env      # then add your Anthropic API key
-npm start                 # or: node scripts/friday.js
+copy .env.example .env        # then set FRIDAY_ME_NAME, and the model if you want another
 ```
 
-Machine control and the offline tools work without an API key. Chat, meeting
-minutes and document summaries need an `ANTHROPIC_API_KEY` in `.env`.
-
-Type `help` inside Friday to see everything, `exit` to quit.
-
-### The Dynamic Island (optional)
+**Local AI (default).** Install [Ollama](https://ollama.com), then:
 
 ```sh
-npm run island            # HTTP island at http://localhost:4917
-npm run island-app        # the Electron overlay + island
+ollama pull qwen3:8b          # ~5 GB; qwen3:14b or gemma3:12b give better Hinglish if you have the memory
 ```
 
-## What's deliberately NOT here
+Friday talks to Ollama on `127.0.0.1` only. It refuses remote hosts and Ollama "cloud"
+models unless you set `FRIDAY_ALLOW_REMOTE_LLM=1`. To use Claude instead, set
+`FRIDAY_LLM=anthropic` and `ANTHROPIC_API_KEY`.
 
-Friday is intentionally locked. It has no self-improvement loop, no tool- or
-agent-building, no autonomous learning, and no code-sourcing. It is a helpful
-assistant with a fixed, well-tested skill set — nothing more.
+**Outlook.** Needs classic Outlook installed and signed in ("new Outlook" has no
+interface Friday can use). If Outlook says *"a program is trying to access e-mail"*,
+that's Outlook's own guard: allow it, or ask IT.
+
+```sh
+npm start                     # the Friday console
+npm run island                # floating island + live dashboard at http://127.0.0.1:4917/dashboard
+```
+
+## Where your data is
+
+Everything is in `./data` (or `FRIDAY_DATA_DIR`), which is git-ignored:
+`records/` (follow-ups), `meetings/` (transcripts), `mail/cache.json` (Outlook cache),
+`habits/`, `backups/` (copies of originals), `profile.json`, `dashboard.html`.
+The island/dashboard server only answers requests from this PC.
+
+## Known limits
+
+- The laptop-mic route uses Windows' built-in speech engine. It's fine for clear English,
+  weak for fast multi-speaker calls, and has **no Hindi**. For Hindi/Hinglish calls, or
+  calls on headphones (the mic only hears you), use the meeting app's transcript with
+  `minutes <file>`.
+- A local 8B model is noticeably weaker than Claude on long, messy, code-mixed meetings:
+  expect more missed or mis-assigned action items. A 14B–30B model closes much of the gap.
+- Word/Excel files aren't edited in place. Friday backs them up and opens them for you.
 
 ## Tests
 
@@ -54,12 +90,5 @@ assistant with a fixed, well-tested skill set — nothing more.
 npm test
 ```
 
-Hermetic suites with injected fakes — no real model calls, no real shell
-execution, no windows actually opened.
-
-## Safety
-
-Everything that changes your machine (closing an app, operating a GUI, running a
-command) is gated behind an explicit approval. Untrusted content (a meeting
-transcript, a document) is quarantined before the model sees it. Your API key
-lives only in `.env`, which is git-ignored and never committed.
+Hermetic: fake model, fake Outlook, temp data folder. No real model calls, no mail
+touched, no windows opened.

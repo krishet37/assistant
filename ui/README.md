@@ -21,9 +21,8 @@ mode (click the state chips, or "Call Friday"); served by the server it goes **l
   Friday's real state; falls back to a clickable demo when opened as a file.
 - `ui/server.js` — a tiny dependency-free server (Node built-ins only): serves the
   island, streams state over SSE (`/events`), accepts state pushes (`POST /push`).
-- `src/ui/islandBridge.js` — pushes state **from Friday to the island**, and maps
-  `liveDispatch` events → island states. `liveDispatch.dispatch` and `.speak` drive
-  it automatically (best-effort — it no-ops when the UI isn't running).
+- `scripts/island-live.js` — starts the server on 127.0.0.1 and wires the island's
+  messages to Friday. The same server serves the live dashboard at `/dashboard`.
 
 So: start the island, then use Friday (`npm run friday`) — the pill reacts in real
 time as he thinks, researches, speaks and asks for approvals.

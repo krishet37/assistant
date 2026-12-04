@@ -1,0 +1,419 @@
+// Friday's meeting / follow-up / mail / habits / files / language commands.
+// scripts/friday.js calls handle() first; anything not handled here falls
+// through to the older commands (machine control, documents, chat ...).
+//
+// io = { say, meta, confirm(question) -> bool, readLine(prompt) -> string|null }
+
+const fs = require("fs");
+const path = require("path");
+const records = require("../work/records");
+const MC = require("../work/meetingCompanion");
+const transcripts = require("../work/transcripts");
+const habits = require("../work/habits");
+const files = require("../work/safeEdit");
+const outlook = require("../work/outlook");
+const mailInsights = require("../work/mailInsights");
+const profile = require("./profile");
+const language = require("./language");
+const { outDir } = require("./paths");
+
+const unquote = (s) => String(s || "").trim().replace(/^["']|["']$/g, "");
+const short = (id) => String(id).slice(-6);
+const due = (f) => (f.due ? ` (${f.when === "overdue" ? "OVERDUE " : ""}${String(f.due).slice(0, 10)})` : f.dueText ? ` (${f.dueText})` : "");
+
+// last mail lists shown, so "draft reply 2" / "track 3" refer to what you saw
+const session = { needsReply: [], waitingOn: [] };
+
+async function handle(message, cap, ctx, io) {
+  const low = message.toLowerCase().trim();
+  const { say, meta, confirm } = io;
+  const needModel = () => { if (!ctx.configured) { meta("that needs an AI model — set FRIDAY_LLM=ollama (local) in .env and start Ollama"); return true; } return false; };
+
+  // ── who I am / language ─────────────────────────────────────────────────
+  let m;
+  if ((m = message.match(/^(?:i am|i'm|my name is|mera naam)\s+(.+?)(?:\s+hai)?$/i)) && looksLikeName(m[1], /^(my name|mera naam)/i.test(low))) {
+    const name = m[1].trim();
+    profile.save({ name });
+    say(`got it — you're ${name}. Meeting items you own will show under "you owe", and what others owe you under "owed to you".`);
+    return true;
+  }
+  if ((m = message.match(/^(?:my (?:e-?mail|email address)s? (?:is|are)|my emails?)\s+(.+)$/i))) {
+    const emails = m[1].split(/[\s,;]+/).filter((e) => /@/.test(e)).map((e) => e.toLowerCase());
+    const p = profile.load();
+    profile.save({ emails: [...new Set([...(p.emails || []), ...emails])] });
+    say(`saved: ${emails.join(", ")}`);
+    return true;
+  }
+  if ((m = low.match(/^(?:language|bhasha|lang)\s+(auto|english|en|hindi|hi|hinglish)$/))) {
+    const v = { english: "en", en: "en", hindi: "hi", hi: "hi", hinglish: "hinglish", auto: "auto" }[m[1]];
+    profile.save({ language: v === "auto" ? null : v });
+    say({ en: "OK — I'll answer in English.", hi: "ठीक है — अब मैं हिंदी में जवाब दूँगा।", hinglish: "Theek hai — ab main Hinglish mein reply karunga.", auto: "OK — I'll answer in whatever language you write in." }[v]);
+    return true;
+  }
+
+  // ── meetings ────────────────────────────────────────────────────────────
+  if ((m = message.match(/^(?:hear|listen to|record)(?: a| the| my)? (?:meeting|call|lecture)(?:\s+(.+))?$/i))) {
+    return hearMeeting(cap, ctx, io, (m[1] || "").replace(/\b\d+\s*min(ute)?s?\b/i, "").trim() || "meeting");
+  }
+  if ((m = message.match(/^minutes\s+(.+)$/is)) || /^(meeting minutes|summari[sz]e (this|the) meeting)\b/i.test(low)) {
+    if (needModel()) return true;
+    let arg = m ? m[1].trim() : message.replace(/^(meeting minutes|summari[sz]e (this|the) meeting)\s*/i, "");
+    let text = arg, title = "meeting", source = "pasted transcript", saved;
+    const rec = arg.match(/^recording\s+(\S+)/i);
+    if (rec) {
+      const hit = transcripts.list({ limit: 200 }).find((x) => x.id.endsWith(rec[1]) || x.id.startsWith(rec[1]));
+      if (!hit) { meta(`no recording '${rec[1]}' — type "recordings" to see them`); return true; }
+      text = transcripts.read(hit.id); title = hit.title; source = "recording"; saved = { id: hit.id, file: path.join(transcripts.root(), hit.id, "transcript.txt") };
+    } else if (fs.existsSync(unquote(arg))) {
+      const file = unquote(arg);
+      text = transcripts.readTranscriptFile(file); title = path.basename(file, path.extname(file)); source = `file ${path.basename(file)}`;
+    }
+    if (!text || text.trim().length < 20) { meta("give me the transcript: minutes <file.vtt|.docx|.txt> or paste the text"); return true; }
+    if (!saved) saved = transcripts.saveCopy(text, { title, source });
+    await analyzeAndPresent(cap, ctx, io, text, { source, transcriptPath: saved.file, transcriptId: saved.id });
+    return true;
+  }
+  if (/^(recordings|transcripts|meetings)$/.test(low)) {
+    const list = transcripts.list({ limit: 15 });
+    if (!list.length) { say("no meeting transcripts saved yet."); return true; }
+    say("Saved meeting transcripts:\n" + list.map((t) => `  • ${t.id}${t.status === "recording" ? "  (interrupted — say: minutes recording " + t.id.slice(0, 15) + ")" : ""}`).join("\n"));
+    return true;
+  }
+  if (/^draft notifications?$/.test(low)) {
+    if (needModel()) return true;
+    const last = records.lastMeeting();
+    if (!last || !last.analysis) { meta("no saved meeting to draft from yet."); return true; }
+    const r = await cap.meetingExtras.draftNotifications(last.analysis, { language: language.preference() === "auto" ? last.language : language.preference() });
+    if (!r.messages.length) { say(`nobody needs to be informed from "${last.title}".`); return true; }
+    say(`Messages to send after "${last.title}":\n\n` + r.messages.map((x, i) => `${i + 1}. To ${x.who}${x.channel ? ` [${x.channel}]` : ""}:\n${x.text}`).join("\n\n"));
+    if (process.platform === "win32" && (await confirm("save these as drafts in Outlook? (y/n)"))) {
+      for (const x of r.messages) {
+        const to = lookupEmail(x.who);
+        const d = await outlook.createDraft({ to: to || "", subject: `${last.title} — update`, body: x.text, approve: async () => true });
+        meta(d.ok ? `draft for ${x.who}${to ? ` <${to}>` : " (add the address)"} saved in Outlook → Drafts` : `couldn't save the draft for ${x.who}: ${d.error || "declined"}`);
+      }
+    }
+    return true;
+  }
+  if ((m = message.match(/^(?:pre-?brief|before meeting with|prep for)\s+(.+)$/i))) {
+    const names = m[1].split(/,|\band\b|\baur\b/).map((s) => s.trim()).filter(Boolean);
+    const contacts = require("../work/contacts");
+    const out = names.map((n) => contacts.render(contacts.person(n)));
+    say(out.join("\n\n"));
+    return true;
+  }
+
+  // ── follow-ups, both ways ───────────────────────────────────────────────
+  if (/^(follow[- ]?ups?|what('?s| is) (still )?(open|pending|due)\??)$/.test(low)) { showFollowUps(io); return true; }
+  if (/^(i owe|what do i owe\??|my (tasks|to-?dos?))$/.test(low)) { showList(io, "mine", "You owe"); return true; }
+  if (/^(owed to me|who owes me( what)?\??|waiting on( others)?|what am i waiting (on|for)\??)$/.test(low)) { showList(io, "theirs", "Owed to you"); return true; }
+  if ((m = message.match(/^(?:waiting on|waiting for)\s+(.+?)\s+(?:for|about|to send|re)\s+(.+?)(?:\s+(?:by|before|till|until)\s+(.+?))?(?:\s+tak)?$/i)) ||
+      (m = message.match(/^(.+?)\s+owes me\s+(.+?)(?:\s+(?:by|before|till|until)\s+(.+))?$/i))) {
+    const r = records.addFollowUp({ direction: "theirs", who: m[1].trim(), what: m[2].trim(), due: m[3] || null });
+    if (r.error) { meta(r.error); return true; }
+    say(`${r.duplicate ? "already tracking" : "tracking"}: ${r.followUp.who} owes you "${r.followUp.what}"${due(r.followUp)}. [id ${short(r.followUp.id)}]`);
+    if (m[3] && !r.followUp.due) meta(`couldn't read "${m[3]}" as a date — kept it as text. Use e.g. "Friday", "12 Dec", "kal".`);
+    return true;
+  }
+  if ((m = message.match(/^(?:remind me to |i need to |i have to )?(?:follow[- ]?up with|follow[- ]?up|chase|ping|reply to|get back to)\s+(.+?)(?:\s+(?:about|on|re|regarding|for)\s+(.+?))?(?:\s+(?:by|before|till|until)\s+(.+?))?$/i)) && !isChaseId(low)) {
+    const who = m[1].trim(), what = (m[2] || `follow up with ${who}`).trim();
+    const r = records.addFollowUp({ direction: "mine", who, what, due: m[3] || null, channel: "email" });
+    if (r.error) { meta(r.error); return true; }
+    say(`${r.duplicate ? "already on your list" : "tracked"}: you owe ${who} "${r.followUp.what}"${due(r.followUp)}. [id ${short(r.followUp.id)}]`);
+    if (m[3] && !r.followUp.due) meta(`couldn't read "${m[3]}" as a date — kept it as text.`);
+    return true;
+  }
+  if ((m = low.match(/^(done|close|reopen)\s+(\S+)$/))) {
+    const r = m[1] === "reopen" ? records.reopen(m[2]) : records.markDone(m[2]);
+    say(r.error ? r.error : `${m[1] === "reopen" ? "reopened" : "closed"}: ${r.followUp.what}`);
+    return true;
+  }
+  if (isChaseId(low) && (m = low.match(/^chase\s+(\S+)$/))) {
+    if (needModel()) return true;
+    const g = records.getFollowUp(m[1]);
+    if (g.error) { meta(g.error); return true; }
+    const f = g.followUp;
+    if (f.direction !== "theirs") { meta("that's something you owe, not something owed to you."); return true; }
+    const lang = language.preference() === "auto" ? "en" : language.preference();
+    const r = await draftChaser(f, lang);
+    say(`Reminder for ${f.who}:\n\n${r.body}`);
+    if (process.platform === "win32" && (await confirm("save it as a draft in Outlook? (y/n)"))) {
+      const to = lookupEmail(f.who);
+      const d = await outlook.createDraft({ to: to || "", subject: r.subject || `Following up: ${f.what}`, body: r.body, approve: async () => true });
+      meta(d.ok ? `saved in Outlook → Drafts${to ? ` (to ${to})` : " — add the address"}. Friday never sends.` : "couldn't save the draft: " + (d.error || "declined"));
+    }
+    return true;
+  }
+  if (/^contacts$/.test(low)) {
+    const ppl = cap.contacts.people().filter((p) => !profile.isMe(p.name));
+    if (!ppl.length) { say("no one on your list yet."); return true; }
+    say("People:\n" + ppl.map((p) => `  • ${p.name} — you owe ${p.iOwe || 0}, they owe you ${p.theyOwe || 0}${p.overdue ? ` (${p.overdue} overdue)` : ""}`).join("\n"));
+    return true;
+  }
+
+  // ── Outlook mail ────────────────────────────────────────────────────────
+  if (/^(mail|email|outlook) sync$|^sync (mail|outlook|email)$/.test(low)) {
+    meta("reading Outlook (Inbox, Sent Items, Calendar) — this can take a minute…");
+    try {
+      const c = outlook.sync();
+      const ins = mailInsights.analyze(c, { me: profile.me() });
+      session.needsReply = ins.needsReply; session.waitingOn = ins.waitingOn;
+      say(`synced ${c.inbox.length} received + ${c.sent.length} sent mails (last ${c.days} days), ${c.calendar.length} calendar items.\n` +
+        `  ${ins.needsReply.length} need your reply · waiting on ${ins.waitingOn.length} · ${ins.calendar.today.length} meetings today`);
+      meta('say "mail needs reply", "mail waiting", or "dashboard".');
+    } catch (e) { meta(e.message); }
+    return true;
+  }
+  if (/^(mail|inbox)$|^mail (needs reply|to answer|reply)$|^needs reply$/.test(low)) {
+    const ins = insights(io); if (!ins) return true;
+    session.needsReply = ins.needsReply;
+    if (!ins.needsReply.length) { say("no mail is waiting on your reply. 🎉"); return true; }
+    say("Mails that need your reply:\n" + ins.needsReply.slice(0, 15).map((x, i) => `  ${i + 1}. ${x.subject} — ${x.from} · ${x.ageHours}h ago${x.deadline ? ` · due ${x.deadline}${x.overdue ? " (OVERDUE)" : ""}` : ""}${x.cc ? " · cc" : ""}${x.language !== "en" ? ` · ${language.NAMES[x.language]}` : ""}`).join("\n"));
+    meta('"draft reply <n> [what you want to say]" · "track <n>"');
+    return true;
+  }
+  if (/^mail waiting$|^(waiting on replies|who hasn'?t replied\??)$/.test(low)) {
+    const ins = insights(io); if (!ins) return true;
+    session.waitingOn = ins.waitingOn;
+    if (!ins.waitingOn.length) { say("nobody owes you a reply right now."); return true; }
+    say("You're waiting on:\n" + ins.waitingOn.slice(0, 15).map((x, i) => `  ${i + 1}. ${x.who} — ${x.subject} · ${x.waitingDays}d${x.deadline ? ` · due ${x.deadline}` : ""}`).join("\n"));
+    meta('"track waiting <n>" adds one to your "owed to you" list');
+    return true;
+  }
+  if ((m = message.match(/^draft (?:a )?reply\s+(\d+)(?:\s+(.+))?$/i))) {
+    if (needModel()) return true;
+    const x = session.needsReply[Number(m[1]) - 1];
+    if (!x) { meta('say "mail needs reply" first, then pick a number'); return true; }
+    const thread = mailInsights.threadText(outlook.load(), x.conv, x.id);
+    const lang = language.preference() === "auto" ? x.language : language.preference();
+    const d = await cap.mail.draftReply(thread, { intent: m[2] || "", language: lang });
+    say(`Draft reply (${language.NAMES[lang]}) to "${x.subject}":\n\n${d.body}`);
+    if (process.platform === "win32" && (await confirm("save it as a reply draft in Outlook? (y/n)"))) {
+      const r = await outlook.createDraft({ replyTo: x.id, replyAll: false, subject: x.subject, body: d.body, approve: async () => true });
+      meta(r.ok ? r.note : "couldn't save it: " + (r.error || "declined"));
+    }
+    return true;
+  }
+  if ((m = low.match(/^track (waiting )?(\d+)$/))) {
+    const list = m[1] ? session.waitingOn : session.needsReply;
+    const x = list[Number(m[2]) - 1];
+    if (!x) { meta(`say "${m[1] ? "mail waiting" : "mail needs reply"}" first`); return true; }
+    const r = m[1]
+      ? records.addFollowUp({ direction: "theirs", who: x.who, what: `reply on "${x.subject}"`, due: x.deadline, channel: "email", source: "mail", ref: x.id, subject: x.subject })
+      : records.addFollowUp({ direction: "mine", who: x.from, what: `reply to "${x.subject}"`, due: x.deadline, channel: "email", source: "mail", ref: x.id, subject: x.subject });
+    say(`${r.duplicate ? "already tracked" : "tracked"} [id ${short(r.followUp.id)}]`);
+    return true;
+  }
+
+  // ── dashboard ───────────────────────────────────────────────────────────
+  if (/^(dashboard|my dashboard|open dashboard)$/.test(low)) {
+    const file = cap.dashboard.writeFile();
+    say(`dashboard saved: ${file}`);
+    if (process.platform === "win32") { try { require("child_process").spawn("cmd", ["/c", "start", "", file], { detached: true, stdio: "ignore", windowsHide: true }).unref(); } catch {} }
+    meta("live version (refreshes on reload): npm run island → http://127.0.0.1:4917/dashboard");
+    return true;
+  }
+
+  // ── habits ──────────────────────────────────────────────────────────────
+  if (/^(habits|my habits)$/.test(low)) {
+    habits.refresh();
+    const all = habits.loadHabits();
+    if (!all.length) { say("I haven't noticed any after-meeting habits yet (I need to see the same thing after at least 3 meetings)."); return true; }
+    for (const h of all.filter((x) => x.status === "new")) await askToLearn(h, io);
+    const ok = habits.loadHabits().filter((x) => x.status === "approved");
+    say(ok.length ? "Habits I'll offer after meetings (I always ask first):\n" + ok.map((h) => `  • ${habits.describe(h)}  [${short(h.id)}]`).join("\n") : "No habits approved.");
+    meta('"forget habit <id>" stops offering one');
+    return true;
+  }
+  if ((m = low.match(/^forget habit\s+(\S+)$/))) {
+    const r = habits.forget(m[1]);
+    say(r.error || `OK — I won't offer "${r.habit.label}" again.`);
+    return true;
+  }
+
+  // ── files: edit with a backup copy ──────────────────────────────────────
+  const approveFile = async (d) => { if (d && d.diff) console.log(d.diff.split("\n").slice(0, 40).map((l) => "    " + l).join("\n")); return confirm(`${d.action}? (y/n)`); };
+  const keepBackup = async (b) => !(await confirm(`done. A copy of the original is in Friday's backups [${short(b.id)}]. Delete that copy now? (y/N)`));
+  const report = (r, okMsg) => { if (r.error) meta(r.error); else if (r.declined) meta("OK — nothing changed."); else if (r.unchanged) say("nothing to change."); else say(okMsg(r)); };
+  if ((m = message.match(/^(?:edit|update|change)\s+(.+?):\s*replace\s+["“](.+?)["”]\s+with\s+["“]([\s\S]*?)["”](\s+everywhere)?$/i))) {
+    report(await files.edit(m[1], { op: "replace", find: m[2], with: m[3], all: !!m[4] }, { approve: approveFile, keepBackup }), (r) => `updated ${r.path}${r.backup ? `  (original kept: backup ${short(r.backup.id)})` : ""}`);
+    return true;
+  }
+  if ((m = message.match(/^(append|add|prepend)\s+to\s+(.+?):\s*([\s\S]+)$/i))) {
+    report(await files.edit(m[2], { op: /prepend/i.test(m[1]) ? "prepend" : "append", text: m[3] }, { approve: approveFile, keepBackup }), (r) => `updated ${r.path}${r.backup ? `  (original kept: backup ${short(r.backup.id)})` : ""}`);
+    return true;
+  }
+  if ((m = message.match(/^(?:create|new) file\s+(.+?):\s*([\s\S]*)$/i))) {
+    report(await files.create(m[1], m[2], { approve: (d) => confirm(`${d.action}? (y/n)`) }), (r) => `created ${r.path}`);
+    return true;
+  }
+  if ((m = message.match(/^open (?:for edit|to edit)\s+(.+)$/i))) {
+    report(await files.openForEdit(m[1], { approve: (d) => confirm(`${d.action}? (y/n)`) }), (r) => `opened ${path.basename(r.path)} — the original is kept as backup ${short(r.backup.id)}`);
+    return true;
+  }
+  if ((m = message.match(/^delete (?:file\s+)?(.+\.[a-z0-9]{1,5})$/i)) && !/^delete backup/i.test(low)) {
+    report(await files.remove(m[1], { approve: (d) => confirm(`${d.action}? (y/n)`) }), (r) => `deleted ${path.basename(r.path)} — recoverable with: restore ${short(r.backup.id)}`);
+    return true;
+  }
+  if (/^backups$/.test(low)) {
+    const list = files.list().slice(0, 25);
+    say(list.length ? "Backups (copies of originals):\n" + list.map((b) => `  • [${short(b.id)}] ${b.original}  — ${b.at.slice(0, 16).replace("T", " ")} · ${b.reason}${b.status !== "kept" ? ` · ${b.status}` : ""}`).join("\n") : "no backups.");
+    meta('"restore <id>" · "delete backup <id>"');
+    return true;
+  }
+  if ((m = low.match(/^restore\s+(\S+)$/))) { report(await files.restore(m[1], { approve: (d) => confirm(`${d.action}? (y/n)`) }), (r) => `restored ${r.path}${r.savedCurrent ? ` (the version it replaced is backup ${short(r.savedCurrent.id)})` : ""}`); return true; }
+  if ((m = low.match(/^delete backup\s+(\S+)$/))) { report(await files.deleteBackup(m[1], { approve: (d) => confirm(`${d.action}? This can't be undone. (y/n)`) }), () => "backup deleted."); return true; }
+  if ((m = message.match(/^(?:show|view|cat)\s+(.+\.[a-z0-9]{1,5})$/i))) {
+    const f = path.resolve(unquote(m[1]));
+    if (!require("../desktop/fileOps").withinAllowed(f)) { meta("that's outside the folders Friday may read"); return true; }
+    if (!fs.existsSync(f)) { meta("no such file: " + f); return true; }
+    const txt = files.OFFICE_EXT.has(path.extname(f).toLowerCase()) ? require("../work/documents").read(f).text : fs.readFileSync(f, "utf8");
+    say(txt.split(/\r?\n/).slice(0, 40).map((l, i) => `${String(i + 1).padStart(3)}  ${l}`).join("\n") + (txt.split(/\r?\n/).length > 40 ? "\n  …" : ""));
+    return true;
+  }
+  if ((m = message.match(/^find files?\s+(.+?)(?:\s+in\s+(.+))?$/i))) {
+    const roots = m[2] ? [unquote(m[2])] : require("../sandbox/fileAccess").allowedRoots().filter((r) => fs.existsSync(r));
+    const hits = roots.flatMap((r) => { const x = require("../desktop/fileOps").findFiles(r, m[1], { max: 30 }); return x.files || x.matches || x.results || []; });
+    say(hits.length ? hits.slice(0, 30).map((h) => "  • " + (h.path || h)).join("\n") : "nothing found.");
+    return true;
+  }
+
+  return false;
+}
+
+// ── helpers ──────────────────────────────────────────────────────────────
+
+// "chase 3f9a2c" (an id on your list) vs "chase Priya about the deck" (a new item)
+function isChaseId(low) {
+  const m = low.match(/^chase\s+(\S+)$/);
+  return !!(m && !records.getFollowUp(m[1]).error);
+}
+
+const NOT_NAMES = new Set("not going busy in at on done free back tired ok okay fine good here ready late sick sorry happy confused stuck working trying looking sure new home out off away online available unable able afraid".split(" "));
+function looksLikeName(s, explicit) {
+  const w = String(s).trim().split(/\s+/);
+  if (!w.length || w.length > 4 || NOT_NAMES.has(w[0].toLowerCase())) return false;
+  return explicit || w.every((x) => /^[\p{L}][\p{L}.'-]*$/u.test(x));
+}
+
+function insights(io) {
+  const c = outlook.load();
+  if (!c) { io.meta('mail isn\'t synced yet — say "mail sync" (needs classic Outlook on this PC)'); return null; }
+  return mailInsights.analyze(c, { me: profile.me() });
+}
+
+function lookupEmail(name) {
+  const c = outlook.load();
+  if (!c || !name) return null;
+  const n = String(name).toLowerCase().trim();
+  if (/@/.test(n)) return n;
+  for (const msg of [...(c.sent || []), ...(c.inbox || [])]) {
+    if ((msg.fromName || "").toLowerCase().startsWith(n) && msg.from) return msg.from;
+    for (const r of msg.to || []) if ((r.name || "").toLowerCase().startsWith(n) && r.email) return r.email;
+  }
+  return null;
+}
+
+async function draftChaser(f, lang) {
+  const llm = require("../llm/client");
+  const r = await llm.structured({
+    system: "Write a short, polite reminder email asking someone for something they owe the user. Friendly, specific, no guilt-tripping, no invented facts. " + language.instruction(lang),
+    prompt: `Person: ${f.who}\nWhat they owe: ${f.what}\n${f.due ? `It was due: ${f.due}\n` : ""}From: ${f.sourceTitle || "a meeting"}\nReturn subject and body.`,
+    schema: { type: "object", required: ["subject", "body"], properties: { subject: { type: "string" }, body: { type: "string" } } },
+    schemaName: "chaser_email", maxTokens: 600,
+  });
+  return r;
+}
+
+function showFollowUps(io) {
+  const s = records.stats();
+  if (!s.open) { io.say("nothing open — you're all caught up. 🎉"); return; }
+  io.say(`You owe ${s.iOwe}${s.iOweOverdue ? ` (${s.iOweOverdue} overdue)` : ""} · owed to you ${s.owedToMe}${s.owedToMeOverdue ? ` (${s.owedToMeOverdue} overdue)` : ""}${s.unassigned ? ` · ${s.unassigned} with no owner` : ""}`);
+  showList(io, "mine", "YOU OWE", true);
+  showList(io, "theirs", "OWED TO YOU", true);
+  showList(io, "unassigned", "NO OWNER YET", true);
+  const fyi = records.listFollowUps({ direction: "others" }).length;
+  if (fyi) io.meta(`(${fyi} item(s) between other people — FYI, not shown)`);
+  io.meta("close one with  done <id>  ·  remind someone with  chase <id>");
+}
+
+function showList(io, direction, title, quietIfEmpty = false) {
+  const items = records.listFollowUps({ direction });
+  if (!items.length) { if (!quietIfEmpty) io.say(`${title}: nothing open.`); return; }
+  const line = (f) => direction === "theirs"
+    ? `  ⏳ ${f.who || "?"}: ${f.what}${due(f)}${f.daysOpen ? ` · ${f.daysOpen}d` : ""}   [id ${short(f.id)}]`
+    : `  ${f.kind === "notify" ? "📣" : f.source === "mail" ? "✉" : "☐"} ${f.what}${f.who && direction === "mine" && f.kind !== "notify" ? ` → ${f.who}` : ""}${due(f)}   [id ${short(f.id)}]`;
+  io.say(`${title}:\n` + items.map(line).join("\n"));
+}
+
+async function hearMeeting(cap, ctx, io, title) {
+  const { meta, say } = io;
+  const t = transcripts.start({ title, source: "mic" });
+  const maxMin = Number(process.env.FRIDAY_MAX_MEETING_MIN) || 180;
+  meta(`listening on the mic — press ENTER to stop (stops by itself after ${maxMin} min). Saved as it goes: ${t.file}`);
+  meta("tip: for Teams/Zoom calls on headphones the mic only hears you — import the meeting's transcript instead:  minutes <file.vtt>");
+  const h = require("../desktop/listen").startContinuous({
+    onReady: () => meta("…ready, listening"),
+    onText: (txt) => { t.append(txt); process.stdout.write(require("./theme").meta("  …" + txt + "\n")); },
+  });
+  const timer = setTimeout(() => h.stop(), maxMin * 60000);
+  const ended = await Promise.race([io.readLine("").then(() => "enter"), h.done.then(() => "engine")]);
+  clearTimeout(timer);
+  h.stop();
+  const res = await h.done;
+  const text = t.text();
+  t.finish();
+  if (ended === "engine" && !res.ok) meta("the speech engine stopped: " + (res.error || "unknown") + " — what was heard is saved.");
+  if (text.trim().length < 20) { meta("didn't catch enough to work with."); return true; }
+  if (!ctx.configured) { meta(`transcript saved (${t.file}); set up the AI model to get the summary.`); return true; }
+  await analyzeAndPresent(cap, ctx, io, text, { source: "live meeting (mic)", transcriptPath: t.file, transcriptId: t.id });
+  return true;
+}
+
+async function analyzeAndPresent(cap, ctx, io, text, { source, transcriptPath, transcriptId }) {
+  const { say, meta, confirm } = io;
+  const parts = MC.splitTranscript(text, MC.chunkSize()).length;
+  if (parts > 1) meta(`long meeting — reading it in ${parts} parts…`);
+  const analysis = await MC.analyze(text, { onProgress: (p) => meta(`  part ${p.part}/${p.of}`) });
+  const saved = records.saveMeeting(analysis, { source, transcriptPath });
+  if (transcriptId) transcripts.setMeta(transcriptId, { title: analysis.title, recordId: saved.record.id });
+  say(MC.renderNotes(analysis));
+  const events = MC.toCalendarEvents(analysis);
+  if (events.length) {
+    const dest = path.join(outDir(), `meeting-${Date.now()}.ics`);
+    require("../work/calendar").writeIcs(dest, events, { name: analysis.title });
+    meta(`${events.length} dated item(s) → calendar file: ${dest}`);
+  }
+  if (saved.duplicate) meta("this meeting was already saved — no duplicate follow-ups added.");
+  else meta(`saved + ${saved.opened.length} follow-up(s). "followups" shows both ways · "draft notifications" drafts the who-to-inform messages`);
+  if (!profile.me().configured) meta('tell me who you are so I can split "you owe" from "owed to you":  i am <your name>');
+
+  if (saved.duplicate) return;
+  // habits: log the meeting, ask about newly noticed habits, then offer approved ones
+  habits.recordMeeting({ id: saved.record.id, title: analysis.title, attendees: analysis.attendees });
+  for (const h of habits.refresh().fresh) await askToLearn(h, io);
+  for (const h of habits.forMeeting(analysis.title)) {
+    if (await confirm(`you usually ${h.label} after ${h.keyword ? `"${h.keyword}" ` : ""}meetings. Do it now? (y/n)`)) await runHabit(h, saved.record, cap, ctx, io);
+  }
+}
+
+async function askToLearn(h, io) {
+  const yes = await io.confirm(`I noticed: ${habits.describe(h)}. Want me to offer to do this after future meetings? I'll always ask first. (y/n)`);
+  habits.decide(h.id, yes);
+  io.meta(yes ? "OK — I'll offer it next time." : "OK — I won't suggest that again.");
+}
+
+async function runHabit(h, rec, cap, ctx, io) {
+  const sig = h.sig;
+  if (sig.startsWith("cmd:")) return handle(sig.slice(4), cap, ctx, io);
+  if (sig.startsWith("file:")) return handle(`open for edit ${sig.slice(5)}`, cap, ctx, io);
+  if (sig.startsWith("mail:")) {
+    const att = (rec.attendees || []).map((a) => a.email || lookupEmail(a.name)).filter((e) => e && !profile.isMe(e));
+    const to = sig === "mail:recap" ? att.join("; ") : sig.slice(8);
+    const body = MC.renderNotes(rec.analysis || {});
+    const d = await outlook.createDraft({ to, subject: `${rec.title} — notes & action items`, body, approve: async () => true });
+    io.meta(d.ok ? `saved in Outlook → Drafts${to ? ` (to ${to})` : " — add recipients"}. Review and send it yourself.` : "couldn't save the draft: " + (d.error || "declined"));
+  }
+}
+
+module.exports = { handle, lookupEmail, session };

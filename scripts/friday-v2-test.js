@@ -1,0 +1,360 @@
+#!/usr/bin/env node
+// Hermetic tests for: both-ways follow-ups, deadline parsing (EN/HI/Hinglish),
+// language detection, the local Ollama backend, long-meeting chunking,
+// transcript import, Outlook sync + mail insights (fake PowerShell), habits,
+// safe file edits with backups, the dashboard, and the CLI commands.
+// Everything runs in a temp data folder; no model, no Outlook, no network.
+const assert = require("assert");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "friday-v2-"));
+process.env.FRIDAY_DATA_DIR = path.join(TMP, "data");
+process.env.FRIDAY_FILE_ROOTS = path.join(TMP, "docs");
+process.env.FRIDAY_LLM = "ollama";
+delete process.env.FRIDAY_LANG; delete process.env.FRIDAY_ME_NAME; delete process.env.FRIDAY_ME_EMAILS; delete process.env.FRIDAY_ME_ALIASES;
+delete process.env.FRIDAY_RECORDS_FILE;
+fs.mkdirSync(process.env.FRIDAY_FILE_ROOTS, { recursive: true });
+
+let pass = 0, fail = 0;
+const t = async (name, fn) => { try { await fn(); pass++; console.log(`PASS  ${name}`); } catch (e) { fail++; console.log(`FAIL  ${name}\n      ${e && e.stack ? e.stack.split("\n").slice(0, 3).join("\n      ") : e}`); } };
+
+const dates = require("../src/work/dates");
+const language = require("../src/friday/language");
+const profile = require("../src/friday/profile");
+const records = require("../src/work/records");
+const MC = require("../src/work/meetingCompanion");
+const llm = require("../src/llm/client");
+const transcripts = require("../src/work/transcripts");
+const mailInsights = require("../src/work/mailInsights");
+const outlook = require("../src/work/outlook");
+const habits = require("../src/work/habits");
+const files = require("../src/work/safeEdit");
+const dashboard = require("../src/work/dashboard");
+const commands = require("../src/friday/commands");
+
+const TODAY = "2026-12-04"; // a Friday
+
+(async () => {
+  // ── dates ────────────────────────────────────────────────────────────────
+  await t("dates: English, Hindi and Hinglish deadlines become real dates", () => {
+    const p = (s) => dates.parseDue(s, { today: TODAY });
+    assert.strictEqual(p("Friday"), "2026-12-11"); // next Friday, not today
+    assert.strictEqual(p("monday"), "2026-12-07");
+    assert.strictEqual(p("tomorrow"), "2026-12-05");
+    assert.strictEqual(p("kal"), "2026-12-05");
+    assert.strictEqual(p("parso"), "2026-12-06");
+    assert.strictEqual(p("शुक्रवार"), "2026-12-11");
+    assert.strictEqual(p("somvar"), "2026-12-07");
+    assert.strictEqual(p("EOD"), "2026-12-04");
+    assert.strictEqual(p("next week"), "2026-12-07");
+    assert.strictEqual(p("12 Dec"), "2026-12-12");
+    assert.strictEqual(p("Jan 5"), "2027-01-05");
+    assert.strictEqual(p("15/12"), "2026-12-15"); // day-first
+    assert.strictEqual(p("3 din mein"), "2026-12-07");
+    assert.strictEqual(p("in 2 weeks"), "2026-12-18");
+    assert.strictEqual(p("2026-13-45"), null);
+    assert.strictEqual(p("whenever"), null);
+  });
+  await t("dates: findDue pulls a deadline out of a sentence", () => {
+    assert.strictEqual(dates.findDue("Can you send the deck by Friday?", { today: TODAY }), "2026-12-11");
+    assert.strictEqual(dates.findDue("deck kal tak bhej dena", { today: TODAY }), "2026-12-05");
+    assert.strictEqual(dates.findDue("please revert before 12 Dec, thanks", { today: TODAY }), "2026-12-12");
+    assert.strictEqual(dates.findDue("thanks for the update", { today: TODAY }), null);
+  });
+
+  // ── language ─────────────────────────────────────────────────────────────
+  await t("language: detects English / Hindi / Hinglish", () => {
+    assert.strictEqual(language.detect("Please send the revised budget by Friday."), "en");
+    assert.strictEqual(language.detect("कृपया शुक्रवार तक बजट भेज दीजिए"), "hi");
+    assert.strictEqual(language.detect("Bhai kal tak deck bhej dena, client review hai"), "hinglish");
+  });
+  await t("language: Hinglish/Hindi commands map to Friday commands", () => {
+    assert.strictEqual(language.normalizeCommand("kya pending hai"), "followups");
+    assert.strictEqual(language.normalizeCommand("mujhe kya karna hai?"), "i owe");
+    assert.strictEqual(language.normalizeCommand("mujhe kisse kya milna hai"), "owed to me");
+    assert.strictEqual(language.normalizeCommand("dashboard dikhao"), "dashboard");
+    assert.strictEqual(language.normalizeCommand("what's the weather"), "what's the weather");
+  });
+  await t("language: preference + reply language", () => {
+    assert.strictEqual(language.replyLanguage("kal tak bhej dena yaar", {}), "hinglish");
+    assert.strictEqual(language.replyLanguage("anything", { FRIDAY_LANG: "hi" }), "hi");
+    assert.ok(/Roman/.test(language.instruction("hinglish")));
+  });
+
+  // ── profile ──────────────────────────────────────────────────────────────
+  await t("profile: isMe matches self words, names, first names and emails", () => {
+    const env = { FRIDAY_ME_NAME: "Krish Shetty", FRIDAY_ME_EMAILS: "krish@acme.com" };
+    assert.ok(profile.isMe("me", env) && profile.isMe("main", env));
+    assert.ok(profile.isMe("Krish", env) && profile.isMe("krish shetty", env) && profile.isMe("KRISH@acme.com", env));
+    assert.ok(!profile.isMe("Krishna", env) && !profile.isMe("Priya", env));
+  });
+
+  // ── meetings both ways ───────────────────────────────────────────────────
+  process.env.FRIDAY_ME_NAME = "Krish";
+  const ANALYSIS = {
+    title: "Walmart pricing review", summary: "Reviewed pricing.",
+    attendees: [{ name: "Krish" }, { name: "Priya", email: "priya@acme.com" }, { name: "Manish" }],
+    actionItems: [
+      { what: "Send revised pricing deck", owner: "Krish", owedTo: "Priya", due: "2026-12-08" },
+      { what: "Share Q3 numbers", owner: "Priya", owedTo: "me", due: "2026-12-07" },
+      { what: "Book the venue", owner: "Manish" },
+      { what: "Send contract to legal", owner: "Priya", owedTo: "Manish" },
+      { what: "Decide launch city" },
+    ],
+    notifications: [{ who: "Finance", what: "budget moved", by: "me", when: "2026-12-09" }],
+    followUps: [{ what: "Confirm pricing page copy", due: "2026-12-10" }],
+  };
+  await t("meeting: action items split into you owe / owed to you / others / no owner", () => {
+    const fus = MC.toFollowUps(ANALYSIS);
+    const by = (d) => fus.filter((f) => f.direction === d).map((f) => f.what);
+    assert.deepStrictEqual(by("mine"), ["Send revised pricing deck", "Inform Finance: budget moved", "Confirm pricing page copy"]);
+    assert.deepStrictEqual(by("theirs"), ["Share Q3 numbers", "Book the venue"]);
+    assert.deepStrictEqual(by("others"), ["Send contract to legal"]);
+    assert.deepStrictEqual(by("unassigned"), ["Decide launch city"]);
+    const q3 = fus.find((f) => f.what === "Share Q3 numbers");
+    assert.strictEqual(q3.who, "Priya");
+    const notes = MC.renderNotes(ANALYSIS);
+    assert.ok(/YOU OWE/.test(notes) && /OWED TO YOU/.test(notes) && /Priya: Share Q3 numbers/.test(notes));
+  });
+  await t("records: saving the same meeting twice doesn't duplicate follow-ups", () => {
+    const a = records.saveMeeting(ANALYSIS, { date: TODAY });
+    const b = records.saveMeeting(ANALYSIS, { date: TODAY });
+    assert.ok(!a.duplicate && b.duplicate);
+    assert.strictEqual(records.listFollowUps({ status: "all" }).length, 7);
+    const s = records.stats();
+    assert.strictEqual(s.iOwe, 3); assert.strictEqual(s.owedToMe, 2); assert.strictEqual(s.unassigned, 1);
+  });
+  await t("records: typed deadlines are parsed; 'waiting on' is owed to you; ids must be unambiguous", () => {
+    const r = records.addFollowUp({ direction: "theirs", who: "Rahul", what: "the invoice", due: "kal" });
+    assert.ok(/^\d{4}-\d{2}-\d{2}$/.test(r.followUp.due));
+    const bad = records.addFollowUp({ direction: "mine", who: "X", what: "thing", due: "sometime soon" });
+    assert.strictEqual(bad.followUp.due, null); assert.strictEqual(bad.followUp.dueText, "sometime soon");
+    const dup = records.addFollowUp({ direction: "theirs", who: "Rahul", what: "the invoice", due: "kal" });
+    assert.ok(dup.duplicate);
+    assert.ok(records.markDone("").error);
+  });
+  await t("contacts: per person, you owe them vs they owe you; you're never your own contact", () => {
+    const ppl = require("../src/work/contacts").people();
+    assert.ok(!ppl.some((p) => profile.isMe(p.name)));
+    const priya = ppl.find((p) => p.name === "Priya");
+    assert.strictEqual(priya.iOwe, 1); assert.strictEqual(priya.theyOwe, 1);
+  });
+
+  // ── long meetings ────────────────────────────────────────────────────────
+  await t("meeting: long transcripts are analysed in parts and merged (end isn't dropped)", async () => {
+    const text = Array.from({ length: 400 }, (_, i) => `Speaker ${i % 3}: line ${i} about the plan and the budget.`).join("\n");
+    const calls = [];
+    const fake = { async structured(o) {
+      calls.push(o.schemaName);
+      if (o.schemaName === "meeting_merge") return { title: "Whole meeting", summary: "Merged." };
+      const part = (o.prompt.match(/PART (\d+) of (\d+)/) || [])[1];
+      return { title: "P" + part, summary: "part " + part, actionItems: [{ what: part === "1" ? "Start task" : "End task", owner: "me" }, { what: "Shared task", owner: "me" }], notifications: [] };
+    } };
+    const a = await MC.analyze(text, { llm: fake, chunkChars: 4000, today: TODAY });
+    assert.ok(a.parts >= 4, "split into parts");
+    assert.strictEqual(a.title, "Whole meeting");
+    const whats = a.actionItems.map((x) => x.what);
+    assert.ok(whats.includes("Start task") && whats.includes("End task"));
+    assert.strictEqual(whats.filter((w) => w === "Shared task").length, 1, "deduped");
+  });
+
+  // ── Ollama backend ───────────────────────────────────────────────────────
+  await t("llm: Ollama backend returns schema JSON, retries once on bad JSON", async () => {
+    let n = 0, sent;
+    llm._setFetch(async (url, opts) => {
+      n++; sent = JSON.parse(opts.body);
+      const content = n === 1 ? "Sure! here you go" : '```json\n{"reply":"namaste"}\n```';
+      return { ok: true, status: 200, text: async () => JSON.stringify({ message: { content }, prompt_eval_count: 10, eval_count: 5 }) };
+    });
+    const r = await llm.structured({ system: "s", prompt: "p", schema: { type: "object", required: ["reply"], properties: { reply: { type: "string" } } }, schemaName: "friday_reply" });
+    assert.strictEqual(r.reply, "namaste");
+    assert.strictEqual(n, 2);
+    assert.ok(sent.format && sent.format.required, "schema sent as format");
+    assert.ok(/^http:\/\/127\.0\.0\.1:11434/.test(llm.ollamaHost()));
+  });
+  await t("llm: refuses non-local Ollama hosts and Ollama cloud models (data stays on the PC)", async () => {
+    const sch = { type: "object", properties: {} };
+    process.env.OLLAMA_HOST = "http://10.0.0.5:11434";
+    await assert.rejects(() => llm.structured({ system: "", prompt: "", schema: sch, schemaName: "x" }), /not this PC/);
+    delete process.env.OLLAMA_HOST;
+    process.env.FRIDAY_OLLAMA_MODEL = "gpt-oss:120b-cloud";
+    await assert.rejects(() => llm.structured({ system: "", prompt: "", schema: sch, schemaName: "x" }), /cloud model/);
+    delete process.env.FRIDAY_OLLAMA_MODEL;
+    llm._setFetch(async () => { const e = new Error("fetch failed"); e.cause = { code: "ECONNREFUSED" }; throw e; });
+    await assert.rejects(() => llm.structured({ system: "", prompt: "", schema: sch, schemaName: "x" }), /ollama pull/);
+    await assert.rejects(() => llm.searchAndAnswer({ prompt: "x" }), /web search/);
+  });
+
+  // ── transcripts ──────────────────────────────────────────────────────────
+  await t("transcripts: Teams .vtt becomes 'Speaker: text' lines", () => {
+    const vtt = "WEBVTT\n\n1\n00:00:01.000 --> 00:00:03.000\n<v Priya Shah>Can you send the deck</v>\n\n2\n00:00:03.000 --> 00:00:05.000\n<v Priya Shah>by Friday?</v>\n\n3\n00:00:05.000 --> 00:00:07.000\n<v Krish>Haan, main bhej dunga.</v>\n";
+    assert.strictEqual(transcripts.parseVtt(vtt), "Priya Shah: Can you send the deck by Friday?\nKrish: Haan, main bhej dunga.");
+  });
+  await t("transcripts: live recording is on disk before the meeting ends", () => {
+    const r = transcripts.start({ title: "Weekly sync" });
+    r.append("first point"); r.append("second point", "Priya");
+    assert.strictEqual(fs.readFileSync(r.file, "utf8"), "first point\nPriya: second point\n");
+    assert.strictEqual(transcripts.unfinished().length, 1);
+    r.finish();
+    assert.strictEqual(transcripts.unfinished().length, 0);
+  });
+
+  // ── Outlook + mail insights ──────────────────────────────────────────────
+  const now = new Date("2026-12-04T12:00:00");
+  const h = (n) => new Date(now.getTime() - n * 3600000).toISOString();
+  const RAW = {
+    me: "krish@acme.com", meName: "Krish",
+    inbox: [
+      { id: "i1", conv: "c1", subject: "Pricing deck", fromName: "Priya", from: "priya@acme.com", to: [{ name: "Krish", email: "krish@acme.com", type: 1 }], at: h(30), unread: true, flagged: false, importance: 1, body: "Hi Krish, can you send the revised deck by Monday?\n\nFrom: old thread" },
+      { id: "i2", conv: "c2", subject: "Weekly newsletter", fromName: "News", from: "no-reply@news.com", to: [{ name: "Krish", email: "krish@acme.com", type: 1 }], at: h(5), unread: true, body: "Read more? unsubscribe" },
+      { id: "i3", conv: "c3", subject: "Invoice", fromName: "Rahul", from: "rahul@vendor.com", to: [{ name: "Krish", email: "krish@acme.com", type: 1 }], at: h(80), body: "Bhai invoice kal tak bhej dena please" },
+      { id: "i4", conv: "c4", subject: "Re: Data request", fromName: "Manish", from: "manish@acme.com", to: [{ name: "Krish", email: "krish@acme.com", type: 1 }], at: h(10), body: "Here is the data. Thanks!" },
+    ],
+    sent: [
+      { id: "s1", conv: "c3", subject: "Re: Invoice", fromName: "Krish", from: "krish@acme.com", to: [{ name: "Rahul", email: "rahul@vendor.com", type: 1 }], at: h(70), body: "Sure, sending today." },
+      { id: "s2", conv: "c5", subject: "Contract draft", fromName: "Krish", from: "krish@acme.com", to: [{ name: "Legal Team", email: "legal@acme.com", type: 1 }], at: h(72), body: "Could you review the contract and confirm by Friday?" },
+      { id: "s3", conv: "c4", subject: "Data request", fromName: "Krish", from: "krish@acme.com", to: [{ name: "Manish", email: "manish@acme.com", type: 1 }], at: h(50), body: "Can you share the Q3 data?" },
+    ],
+    calendar: [{ subject: "Walmart sync", start: "2026-12-04T15:00:00", end: "2026-12-04T16:00:00", location: "Teams" }],
+  };
+  await t("outlook: sync normalizes, caches locally and learns your address", () => {
+    const c = outlook.sync({ run: () => RAW });
+    assert.strictEqual(c.inbox.length, 4); assert.strictEqual(c.sent.length, 3);
+    assert.ok(fs.existsSync(outlook.cacheFile()) && outlook.cacheFile().startsWith(TMP));
+    assert.ok(profile.me().emails.includes("krish@acme.com"));
+  });
+  await t("mail: needs-reply and waiting-on are found both ways; newsletters ignored", () => {
+    const ins = mailInsights.analyze(outlook.load(), { me: profile.me(), now, today: TODAY });
+    assert.deepStrictEqual(ins.needsReply.map((x) => x.id), ["i1"]); // i3 answered, i2 automated, i4 no ask
+    assert.strictEqual(ins.needsReply[0].deadline, "2026-12-07");
+    assert.deepStrictEqual(ins.waitingOn.map((x) => x.id), ["s2"]); // s3 got a reply
+    assert.strictEqual(ins.waitingOn[0].who, "Legal Team");
+    assert.strictEqual(ins.calendar.today.length, 1);
+    assert.strictEqual(ins.stats.sent, 3);
+    assert.ok(ins.stats.medianReplyHours > 0);
+  });
+  await t("outlook: drafts are gated and never sent", async () => {
+    let ran = null;
+    const no = await outlook.createDraft({ to: "a@b.com", subject: "x", body: "hi", approve: async () => false, run: () => { ran = "x"; } });
+    assert.ok(no.declined && ran === null);
+    const yes = await outlook.createDraft({ to: "a@b.com", subject: "x", body: "hi <b>", approve: async () => true, run: (script, args) => { ran = { script, args }; return { ok: true, id: "D1" }; } });
+    assert.ok(yes.ok && /Drafts/.test(yes.note));
+    assert.ok(!/\.Send\(/.test(ran.script), "never calls Send()");
+    assert.ok(/&lt;b&gt;/.test(ran.args.html), "body escaped");
+  });
+
+  // ── habits ───────────────────────────────────────────────────────────────
+  await t("habits: a repeated after-meeting action becomes a suggestion, then needs approval", () => {
+    const ev = [];
+    const base = new Date("2026-11-01T10:00:00").getTime();
+    for (let i = 0; i < 5; i++) {
+      const at = base + i * 86400000;
+      ev.push({ type: "meeting", at: new Date(at).toISOString(), title: `Walmart weekly ${i}`, attendees: [{ name: "Priya", email: "priya@acme.com" }] });
+      if (i < 4) ev.push({ type: "mail_sent", at: new Date(at + 3600000).toISOString(), subject: "MoM - Walmart weekly", to: [{ name: "Priya", email: "priya@acme.com" }] });
+      ev.push({ type: "cmd", at: new Date(at + 600000).toISOString(), cmd: "dashboard" });
+    }
+    const found = habits.detect({ events: ev });
+    const sigs = found.map((x) => x.sig);
+    assert.ok(sigs.includes("mail:recap") && sigs.includes("cmd:dashboard"));
+    assert.ok(found.find((x) => x.sig === "mail:recap").label.includes("recap"));
+    const few = habits.detect({ events: ev.slice(0, 4) });
+    assert.strictEqual(few.length, 0, "not after only 2 meetings");
+  });
+  await t("habits: store keeps new → approved/declined; only approved are offered", () => {
+    for (let i = 0; i < 3; i++) { habits.recordMeeting({ id: "m" + i, title: "Acme review", at: new Date(Date.now() - (10 - i) * 86400000).toISOString() }); habits.record({ type: "cmd", cmd: "draft notifications", at: new Date(Date.now() - (10 - i) * 86400000 + 60000).toISOString() }); }
+    const { fresh } = habits.refresh();
+    assert.ok(fresh.some((x) => x.sig === "cmd:draft notifications"));
+    assert.strictEqual(habits.forMeeting("Acme review").length, 0, "not offered before approval");
+    const h1 = fresh.find((x) => x.sig === "cmd:draft notifications");
+    habits.decide(h1.id, true);
+    assert.strictEqual(habits.forMeeting("Acme review").length >= 1, true);
+    habits.forget(h1.id);
+    assert.ok(!habits.forMeeting("Acme review").some((x) => x.id === h1.id));
+    assert.strictEqual(habits.refresh().fresh.length, 0, "declined habits aren't re-suggested");
+  });
+
+  // ── safe file edits ──────────────────────────────────────────────────────
+  const DOC = path.join(process.env.FRIDAY_FILE_ROOTS, "notes.txt");
+  fs.writeFileSync(DOC, "Budget: 10L\r\nOwner: Priya\r\n");
+  await t("files: edit shows a diff, keeps a copy of the original, preserves line endings", async () => {
+    let asked = null;
+    const r = await files.edit(DOC, { op: "replace", find: "10L", with: "12L" }, { approve: async (d) => { asked = d; return true; }, keepBackup: async () => true });
+    assert.ok(r.ok && /12L/.test(asked.diff));
+    assert.strictEqual(fs.readFileSync(DOC, "utf8"), "Budget: 12L\r\nOwner: Priya\r\n");
+    assert.strictEqual(fs.readFileSync(r.backup.backup, "utf8"), "Budget: 10L\r\nOwner: Priya\r\n");
+  });
+  await t("files: declined edit changes nothing; outside allowed folders is refused", async () => {
+    const r = await files.edit(DOC, { op: "append", text: "x" }, { approve: async () => false });
+    assert.ok(r.declined && !/x\r\n$/.test(fs.readFileSync(DOC, "utf8")));
+    const out = await files.edit(path.join(os.tmpdir(), "elsewhere.txt"), { op: "append", text: "x" }, { approve: async () => true });
+    assert.ok(/outside/.test(out.error));
+  });
+  await t("files: the copy is deleted only when you say so; delete is recoverable; restore works", async () => {
+    const r = await files.edit(DOC, { op: "append", text: "Due: Friday" }, { approve: async () => true, keepBackup: async () => false });
+    assert.ok(r.ok && r.backup === null);
+    const del = await files.remove(DOC, { approve: async () => true });
+    assert.ok(del.ok && !fs.existsSync(DOC));
+    const back = await files.restore(del.backup.id, { approve: async () => true });
+    assert.ok(back.ok && /Due: Friday/.test(fs.readFileSync(DOC, "utf8")));
+    const gone = await files.deleteBackup(del.backup.id, { approve: async () => false });
+    assert.ok(gone.declined && fs.existsSync(del.backup.backup));
+  });
+
+  // ── dashboard ────────────────────────────────────────────────────────────
+  await t("dashboard: built from follow-ups + mail, in English and Hinglish, self-contained", () => {
+    const html = dashboard.renderHtml(dashboard.build({ now }), { lang: "en" });
+    assert.ok(/You owe/.test(html) && /Owed to you/.test(html) && /Pricing deck/.test(html) && /Legal Team/.test(html) && /Walmart sync/.test(html));
+    assert.ok(!/<script|https?:\/\//.test(html), "no scripts or external resources");
+    const hl = dashboard.renderHtml(dashboard.build({ now }), { lang: "hinglish" });
+    assert.ok(/Aapko milna hai/.test(hl));
+    assert.ok(!/<b>Q3/.test(dashboard.renderHtml({ ...dashboard.build({ now }), mine: [{ id: "fu_x", what: "<b>Q3", when: "undated", sourceTitle: "" }] })), "escaped");
+  });
+
+  // ── CLI commands (no model) ──────────────────────────────────────────────
+  const out = [];
+  const io = { say: (s) => out.push(s), meta: (s) => out.push(s), confirm: async () => false, readLine: async () => "" };
+  const ctx = { configured: false };
+  const cap = { contacts: require("../src/work/contacts"), meetingExtras: require("../src/work/meetingExtras"), dashboard };
+  const run = async (msg) => { out.length = 0; const ok = await commands.handle(language.normalizeCommand(msg), cap, ctx, io); return { ok, text: out.join("\n") }; };
+  await t("cli: 'waiting on' and 'follow up with' track both ways with parsed dates", async () => {
+    let r = await run("waiting on Neha for the signed SOW by Friday");
+    assert.ok(r.ok && /Neha owes you "the signed SOW" \(2026-12-11\)|Neha owes you "the signed SOW" \(\d{4}/.test(r.text), r.text);
+    r = await run("chase Priya about the pricing deck by 12 Dec");
+    assert.ok(/you owe Priya "the pricing deck"/.test(r.text), r.text);
+    r = await run("mujhe kisse kya milna hai");
+    assert.ok(/Owed to you/.test(r.text) && /Neha/.test(r.text), r.text);
+    r = await run("i am tired");
+    assert.ok(!r.ok, "'i am tired' is not a name");
+    r = await run("followups");
+    assert.ok(/YOU OWE/.test(r.text) && /OWED TO YOU/.test(r.text));
+  });
+  await t("cli: language switch and Hinglish reply", async () => {
+    const r = await run("language hinglish");
+    assert.ok(/Hinglish/.test(r.text));
+    assert.strictEqual(language.preference({}), "hinglish");
+    await run("language auto");
+  });
+  await t("cli: file commands ask first and report backups", async () => {
+    const r = await run(`edit ${DOC}: replace "Priya" with "Neha"`);
+    assert.ok(/nothing changed/.test(r.text), "declined because confirm() said no");
+  });
+
+  // ── UI server is local-only ──────────────────────────────────────────────
+  await t("ui: server answers 127.0.0.1 only and serves the dashboard", async () => {
+    const srv = require("../ui/server").createServer();
+    await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+    const port = srv.address().port;
+    const res = await fetch(`http://127.0.0.1:${port}/dashboard`);
+    const body = await res.text();
+    assert.strictEqual(res.status, 200); assert.ok(/Friday/.test(body));
+    const x = await fetch(`http://127.0.0.1:${port}/ask`, { method: "POST", headers: { Origin: "https://evil.example" }, body: "{}" });
+    assert.strictEqual(x.status, 403);
+    srv.close();
+  });
+
+  try { fs.rmSync(TMP, { recursive: true, force: true }); } catch {}
+  console.log(`\n${fail ? "" : "OK — "}${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+})();

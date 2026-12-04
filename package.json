@@ -1,8 +1,8 @@
 {
   "name": "friday",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": false,
-  "description": "Friday — a fixed, helpful desktop assistant. Controls your Windows machine, works with Excel/CSV, documents and meetings, and chats. Skills only: it does not learn, grow, or build new tools.",
+  "description": "Friday \u2014 a local-first Windows assistant: meeting summaries with actions both ways, Outlook mail insights and dashboard, English/Hindi/Hinglish, habits it offers with permission, and safe file edits with backups.",
   "type": "commonjs",
   "engines": {
     "node": ">=18.0.0"

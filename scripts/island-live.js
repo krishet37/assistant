@@ -17,7 +17,7 @@ setAskHandler(async (text) => {
     const r = await cap.desktopDo(text);
     if (r && !r.fallback) ans = r.message || "Done.";
     else if (isConfigured()) ans = await cap.chat(text);
-    else ans = "I need an ANTHROPIC_API_KEY in .env to chat about that.";
+    else ans = "I need an AI model to chat about that — see FRIDAY_LLM in .env.";
   } catch (e) {
     ans = "That hit an error: " + e.message;
   }
@@ -27,4 +27,4 @@ setAskHandler(async (text) => {
 });
 
 const port = Number(process.env.FRIDAY_UI_PORT) || 4917;
-createServer().listen(port, () => console.log(`Friday Dynamic Island on http://localhost:${port}`));
+createServer().listen(port, "127.0.0.1", () => console.log(`Friday Dynamic Island on http://127.0.0.1:${port}  ·  dashboard: http://127.0.0.1:${port}/dashboard`));

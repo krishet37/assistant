@@ -64,7 +64,7 @@ const FAKE = {
     const a = await MC.analyze("x", { llm: FAKE });
     const txt = MC.renderNotes(a);
     assert.ok(/Who to inform/.test(txt), "has notify section");
-    assert.ok(/Marketing/.test(txt) && /Action items/.test(txt) && /Decisions/.test(txt));
+    assert.ok(/Marketing/.test(txt) && /(YOU OWE|OWED TO YOU)/.test(txt) && /Decisions/.test(txt));
   });
 
   await t("toFollowUps: flattens actions + notifications + follow-ups", async () => {
@@ -78,7 +78,7 @@ const FAKE = {
   await t("toCalendarEvents: only dated items become events; never prose", async () => {
     const a = await MC.analyze("x", { llm: FAKE });
     const ev = MC.toCalendarEvents(a);
-    assert.strictEqual(ev.length, 2);
+    assert.strictEqual(ev.length, 3); // 2 dated actions/notifications + the dated follow-up
     assert.ok(ev.every((e) => /^\d{4}-\d{2}-\d{2}/.test(e.start)));
   });
 

@@ -31,8 +31,9 @@ function allowedRoots(env = process.env) {
 
 function outputRoot(env = process.env) {
   if (env.FRIDAY_OUTPUT_DIR) return env.FRIDAY_OUTPUT_DIR;
-  const oneDrive = env.OneDrive || path.join(home(env), "OneDrive");
-  return fs.existsSync(oneDrive) ? path.join(oneDrive, "FridayOutputs") : path.join(__dirname, "..", "..", "data", "outputs");
+  // Local by default. (It used to default to OneDrive\FridayOutputs, which
+  // silently synced outputs to the cloud.) Set FRIDAY_OUTPUT_DIR to choose.
+  return path.join(__dirname, "..", "..", "data", "outputs");
 }
 
 const within = (p, root) => {

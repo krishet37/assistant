@@ -6,6 +6,13 @@
 //
 // Deliberately does NOT fall back to a template or canned response when no key
 // is set. Missing configuration is a loud error, not a degraded mode.
+//
+// Two backends (FRIDAY_LLM):
+//   ollama     — a model running on THIS PC through Ollama. Nothing leaves the
+//                machine: the host must be localhost and Ollama "cloud" models
+//                are refused (set FRIDAY_ALLOW_REMOTE_LLM=1 to override).
+//   anthropic  — Claude through the Anthropic API (ANTHROPIC_API_KEY).
+// Default: ollama, unless FRIDAY_LLM is unset and an ANTHROPIC_API_KEY exists.
 
 const fs = require("fs");
 const path = require("path");
@@ -25,8 +32,22 @@ function _setClient(c) {
   client = c;
 }
 
+function backend(env = process.env) {
+  const b = String(env.FRIDAY_LLM || "").toLowerCase();
+  if (b === "anthropic" || b === "claude") return "anthropic";
+  if (b === "ollama" || b === "local") return "ollama";
+  return env.ANTHROPIC_API_KEY ? "anthropic" : "ollama";
+}
+
 function isConfigured() {
-  return Boolean(process.env.ANTHROPIC_API_KEY);
+  return backend() === "ollama" ? true : Boolean(process.env.ANTHROPIC_API_KEY);
+}
+
+// One line for the UI: which model answers, and where it runs.
+function describeBackend(env = process.env) {
+  return backend(env) === "ollama"
+    ? `local model ${ollamaModel(env)} via Ollama (${ollamaHost(env)}) — data stays on this PC`
+    : `Claude (${MODEL}) via the Anthropic API`;
 }
 
 function getClient() {
@@ -124,6 +145,7 @@ function checkBudget() {
 // schemas carry free-form objects (tool inputs, action params), which strict
 // schemas don't allow.
 async function structured({ system, prompt, schema, schemaName, maxTokens = 4096, model: modelOverride }) {
+  if (backend() === "ollama") return ollamaStructured({ system, prompt, schema, schemaName, maxTokens });
   checkBudget();
   const anthropic = getClient();
   const model = modelOverride || modelFor(schemaName);
@@ -167,6 +189,7 @@ async function structured({ system, prompt, schema, schemaName, maxTokens = 4096
 // Anthropic's own server-side tool, never an offline guess dressed up as
 // current.
 async function searchAndAnswer({ system, prompt, maxTokens = 1536, maxSearches = 3, tag = "web_search" }) {
+  if (backend() === "ollama") throw new Error("web search isn't available with the local model (it would send your question to the internet)");
   checkBudget();
   const anthropic = getClient();
   const model = modelFor(tag);
@@ -198,4 +221,86 @@ async function searchAndAnswer({ system, prompt, maxTokens = 1536, maxSearches =
   return { text, searched, queries };
 }
 
-module.exports = { getClient, isConfigured, structured, searchAndAnswer, MODEL, USAGE_LOG, BudgetExhausted, spendSince, todayStartIso, checkBudget, _setClient };
+// ── Ollama (local) ──────────────────────────────────────────────────────────
+// Ollama's own /api/chat with `format` = the JSON Schema: the model is
+// constrained to return JSON of that shape. (Ollama's Anthropic-compatible
+// endpoint doesn't support forcing a tool call, which is how the Anthropic path
+// gets structured output, so the native endpoint is used instead.)
+let _fetch = (...a) => fetch(...a);
+function _setFetch(f) { _fetch = f; }
+
+function ollamaHost(env = process.env) {
+  let h = String(env.OLLAMA_HOST || "http://127.0.0.1:11434").trim();
+  if (!/^https?:\/\//i.test(h)) h = "http://" + h;
+  h = h.replace(/\/\/0\.0\.0\.0/, "//127.0.0.1").replace(/\/+$/, "");
+  if (!/:\d+$/.test(new URL(h).host) && !/:\d+$/.test(h)) h += ":11434";
+  return h;
+}
+function ollamaModel(env = process.env) {
+  return env.FRIDAY_OLLAMA_MODEL || "qwen3:8b";
+}
+function assertLocal(env = process.env) {
+  if (env.FRIDAY_ALLOW_REMOTE_LLM === "1") return;
+  const host = new URL(ollamaHost(env)).hostname;
+  if (!["127.0.0.1", "localhost", "::1", "[::1]"].includes(host))
+    throw new Error(`OLLAMA_HOST points at ${host}, which is not this PC. Friday keeps data local; set FRIDAY_ALLOW_REMOTE_LLM=1 if you really mean it.`);
+  if (/(^|[-:])cloud$/i.test(ollamaModel(env)))
+    throw new Error(`${ollamaModel(env)} is an Ollama cloud model (it runs on Ollama's servers). Pick a local model, or set FRIDAY_ALLOW_REMOTE_LLM=1.`);
+}
+
+function parseJsonLoose(text) {
+  const t = String(text || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "");
+  try { return JSON.parse(t); } catch {}
+  const a = t.indexOf("{"), b = t.lastIndexOf("}");
+  if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch {} }
+  return null;
+}
+
+async function ollamaStructured({ system, prompt, schema, schemaName, maxTokens }) {
+  const env = process.env;
+  assertLocal(env);
+  const host = ollamaHost(env), model = ollamaModel(env);
+  const sys = `${system}\n\nReply with ONE JSON object that matches this JSON Schema exactly (no prose, no markdown):\n${JSON.stringify(schema)}`;
+  const messages = [{ role: "system", content: sys }, { role: "user", content: prompt }];
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    let res;
+    try {
+      res = await _fetch(`${host}/api/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model, messages, stream: false, format: schema,
+          think: env.FRIDAY_OLLAMA_THINK === "1",
+          keep_alive: env.FRIDAY_OLLAMA_KEEP_ALIVE || "15m",
+          options: { temperature: 0.2, num_ctx: Number(env.FRIDAY_OLLAMA_CTX) || 16384, num_predict: Math.max(maxTokens || 0, 2048) },
+        }),
+        signal: AbortSignal.timeout(Number(env.FRIDAY_OLLAMA_TIMEOUT_MS) || 600000),
+      });
+    } catch (e) {
+      const why = String((e && (e.cause && e.cause.code)) || (e && e.message) || e);
+      if (/ECONNREFUSED|fetch failed|ENOTFOUND/i.test(why))
+        throw new Error(`can't reach Ollama at ${host}. Install it from ollama.com, start it, then run:  ollama pull ${model}`);
+      if (/abort|timeout/i.test(why)) throw new Error(`the local model took too long (${schemaName}). Try a smaller model or raise FRIDAY_OLLAMA_TIMEOUT_MS.`);
+      throw e;
+    }
+    const body = await res.text();
+    if (!res.ok) {
+      if (res.status === 404) throw new Error(`Ollama doesn't have the model "${model}". Run:  ollama pull ${model}`);
+      throw new Error(`Ollama error ${res.status}: ${body.slice(0, 200)}`);
+    }
+    let j = {};
+    try { j = JSON.parse(body); } catch {}
+    logUsage(schemaName, { input_tokens: j.prompt_eval_count || 0, output_tokens: j.eval_count || 0 }, `ollama:${model}`);
+    const out = parseJsonLoose(j.message && j.message.content);
+    const missing = out ? (schema.required || []).filter((k) => !(k in out)) : ["(not JSON)"];
+    if (out && !missing.length) return out;
+    if (attempt === 2) {
+      if (out) return out; // let the caller's normalize() fill the gaps
+      throw new Error(`the local model didn't return valid ${schemaName} JSON — try again, or use a larger model (FRIDAY_OLLAMA_MODEL).`);
+    }
+    messages.push({ role: "assistant", content: String((j.message && j.message.content) || "").slice(0, 4000) },
+      { role: "user", content: `That was not a complete JSON object for the schema (missing: ${missing.join(", ")}). Reply again with ONLY the JSON object.` });
+  }
+}
+
+module.exports = { backend, describeBackend, ollamaHost, ollamaModel, parseJsonLoose, _setFetch, getClient, isConfigured, structured, searchAndAnswer, MODEL, USAGE_LOG, BudgetExhausted, spendSince, todayStartIso, checkBudget, _setClient };

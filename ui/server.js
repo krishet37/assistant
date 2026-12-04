@@ -39,6 +39,12 @@ function setState(patch) {
 function createServer() {
   return http.createServer((req, res) => {
     const u = new URL(req.url, "http://localhost");
+    // Only this PC may talk to Friday: refuse requests from other machines and
+    // cross-site POSTs from web pages (which could otherwise drive /ask).
+    const remote = String(req.socket.remoteAddress || "");
+    if (!/^(127\.|::1$|::ffff:127\.)/.test(remote)) { res.writeHead(403); res.end("local only"); return; }
+    const origin = req.headers.origin;
+    if (req.method === "POST" && origin && !/^(https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?|file:\/\/|null)$/.test(origin)) { res.writeHead(403); res.end("cross-site request refused"); return; }
     if (u.pathname === "/" || u.pathname === "/island.html") {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       fs.createReadStream(ISLAND).pipe(res);
@@ -79,6 +85,15 @@ function createServer() {
       res.end(JSON.stringify(state));
       return;
     }
+    if (u.pathname === "/dashboard") {
+      try {
+        const D = require("../src/work/dashboard");
+        const lang = u.searchParams.get("lang") || undefined;
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(D.renderHtml(D.build(), lang ? { lang } : {}));
+      } catch (e) { res.writeHead(500); res.end("dashboard error: " + e.message); }
+      return;
+    }
     res.writeHead(404);
     res.end("not found");
   });
@@ -88,5 +103,5 @@ module.exports = { createServer, setState, setAskHandler, getState: () => state 
 
 if (require.main === module) {
   const port = Number(process.env.FRIDAY_UI_PORT) || 4917;
-  createServer().listen(port, () => console.log(`Friday Dynamic Island UI on http://localhost:${port}`));
+  createServer().listen(port, "127.0.0.1", () => console.log(`Friday Dynamic Island UI on http://127.0.0.1:${port}  (dashboard: /dashboard)`));
 }

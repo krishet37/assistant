@@ -33,7 +33,7 @@ function createWindow() {
   });
   win.setAlwaysOnTop(true, "screen-saver"); // above full-screen apps too
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  win.loadURL(`http://localhost:${PORT}/?app`);
+  win.loadURL(`http://127.0.0.1:${PORT}/?app`);
 }
 
 // The page asks to grow (full-screen panel) or shrink (back to pill).

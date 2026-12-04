@@ -1,5 +1,6 @@
-// Friday's fixed capability set. Everything here is a SKILL Friday already has —
-// nothing in this file learns, grows, builds new tools, or rewrites itself.
+// Friday's capability set. Friday does not build new tools or rewrite itself.
+// The one thing it learns is your post-meeting HABITS (src/work/habits.js), and
+// it only ever offers those — each one runs on your "yes".
 //
 // Two families:
 //   • machine control (free, deterministic UIA + window/process control; GUI
@@ -95,11 +96,7 @@ function createCapabilities({ llm = require("../llm/client"), approve = async ()
   // ── Work skills ────────────────────────────────────────────────────────────
   const path = require("path");
   const fs = require("fs");
-  const outDir = () => {
-    const d = path.join(process.cwd(), "out");
-    fs.mkdirSync(d, { recursive: true });
-    return d;
-  };
+  const outDir = () => require("./paths").outDir();
 
   // Meeting intelligence: HEAR a meeting (mic), CLASSIFY it (discussed /
   // decisions / action items / who-to-inform / follow-ups), save a record, and
@@ -292,11 +289,13 @@ function createCapabilities({ llm = require("../llm/client"), approve = async ()
 
   // A plain conversational reply (the fallback when nothing else matches).
   async function chat(message, history = []) {
+    const L = require("./language");
     const r = await llm.structured({
       system:
         "You are Friday, a helpful desktop assistant. Answer concisely and practically. " +
         "You can also control the user's computer and work with their files when asked — " +
-        "if a request needs that, say briefly what you'd do. Be honest about what you don't know.",
+        "if a request needs that, say briefly what you'd do. Be honest about what you don't know. " +
+        L.UNDERSTAND + " " + L.instruction(L.replyLanguage(message)),
       prompt:
         (history.length ? history.map((h) => `${h.role}: ${h.content}`).join("\n") + "\n" : "") +
         `user: ${message}\n\nReturn your reply.`,
@@ -344,6 +343,9 @@ function createCapabilities({ llm = require("../llm/client"), approve = async ()
     seeScreen, systemInfo, networkInfo,
     meeting, followups, contacts, recallAll, mail, scheduling, docExtract, pdfForms, meetingExtras, operateReliability, jarvis, autopilot, screenCopilot, liveCaption,
     screenMemory, myDay, meetingLiveAssist, screenDiff, sheets, documents, compose, calc, text, redact, chat,
+    outlook: require("../work/outlook"), mailInsights: require("../work/mailInsights"), dashboard: require("../work/dashboard"),
+    habits: require("../work/habits"), files: require("../work/safeEdit"), transcripts: require("../work/transcripts"),
+    profile: require("./profile"), language: require("./language"),
   };
 }
 

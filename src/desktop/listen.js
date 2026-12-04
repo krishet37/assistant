@@ -11,7 +11,7 @@
 //
 // The PowerShell runner is INJECTED, so the module is testable with no mic.
 
-const { execFileSync } = require("child_process");
+const { execFileSync, spawn } = require("child_process");
 
 // A single dictation capture: listen until the speaker pauses or `timeoutSec`
 // elapses, then return the recognized text ("" on silence).
@@ -61,4 +61,52 @@ async function transcribe({ maxSeconds = 300, maxTurns = 200, turnTimeoutSec = 1
   return chunks.join(" ");
 }
 
-module.exports = { listen, transcribe, SCRIPT };
+// ---- continuous listening (meetings) ---------------------------------------
+// ONE PowerShell process and ONE recognizer for the whole meeting, writing each
+// recognized phrase as a line. The old loop started a new process + engine
+// after every pause (1-2 s each), so words spoken in those gaps were lost.
+// Culture: FRIDAY_SPEECH_CULTURE (e.g. en-IN) if that Windows speech pack is
+// installed, else the default recognizer. Windows' built-in recognizer has no
+// Hindi — for Hindi/Hinglish meetings, import the meeting app's transcript file.
+const CONT_SCRIPT = (culture) => `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Speech
+$rec = $null
+${culture ? `try { $rec = New-Object System.Speech.Recognition.SpeechRecognitionEngine([System.Globalization.CultureInfo]::new('${String(culture).replace(/[^A-Za-z-]/g, "")}')) } catch { $rec = $null }` : ""}
+if (-not $rec) { $rec = New-Object System.Speech.Recognition.SpeechRecognitionEngine }
+try {
+  $rec.SetInputToDefaultAudioDevice()
+  $rec.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar))
+  [Console]::Out.WriteLine("__READY__"); [Console]::Out.Flush()
+  while ($true) {
+    $r = $rec.Recognize([TimeSpan]::FromSeconds(30))
+    if ($r -and $r.Text) { [Console]::Out.WriteLine($r.Text); [Console]::Out.Flush() }
+  }
+} finally { $rec.Dispose() }
+`;
+
+// startContinuous({ onText, onReady }) -> { stop(), done: Promise<{ok, error?}> }
+function startContinuous({ onText = () => {}, onReady = () => {}, culture = process.env.FRIDAY_SPEECH_CULTURE || "", spawnFn = spawn } = {}) {
+  let child, buf = "", err = "", stopped = false;
+  const done = new Promise((resolve) => {
+    try {
+      child = spawnFn("powershell", ["-NoProfile", "-NonInteractive", "-Command", CONT_SCRIPT(culture)], { windowsHide: true });
+    } catch (e) { resolve({ ok: false, error: e.message }); return; }
+    child.stdout.on("data", (d) => {
+      buf += d.toString("utf8");
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i).trim();
+        buf = buf.slice(i + 1);
+        if (line === "__READY__") onReady();
+        else if (line) onText(line);
+      }
+    });
+    child.stderr && child.stderr.on("data", (d) => { err += d.toString(); });
+    child.on("error", (e) => resolve({ ok: false, error: e.message }));
+    child.on("close", () => resolve(stopped ? { ok: true } : { ok: false, error: (err.trim().split("\n").pop() || "the speech engine stopped").slice(0, 200) }));
+  });
+  return { stop() { stopped = true; try { child && child.kill(); } catch {} }, done };
+}
+
+module.exports = { listen, transcribe, startContinuous, SCRIPT, CONT_SCRIPT };

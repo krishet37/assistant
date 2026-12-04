@@ -1,7 +1,9 @@
 #!/usr/bin/env node
-// Friday — a fixed, helpful desktop assistant. Skills only: it controls the
-// machine, works with your files and meetings, and chats. It does NOT learn,
-// grow, build new tools, or rewrite itself.
+// Friday — a desktop assistant for Windows. It controls the machine, runs your
+// meetings (summary + actions both ways), reads your Outlook mail, works with
+// your files (always keeping a copy of the original), speaks English / Hindi /
+// Hinglish, and learns your after-meeting habits — which it only ever OFFERS.
+// It does not build new tools or rewrite itself.
 //
 // Usage:  node scripts/friday.js
 // Type a request and press enter. "help" lists what Friday can do; "exit" quits.
@@ -12,8 +14,10 @@ const path = require("path");
 const fs = require("fs");
 const theme = require("../src/friday/theme");
 const banner = require("../src/friday/banner");
-const { isConfigured } = require("../src/llm/client");
+const { isConfigured, describeBackend } = require("../src/llm/client");
 const { createCapabilities } = require("../src/friday/capabilities");
+const commands = require("../src/friday/commands");
+const language = require("../src/friday/language");
 
 function makeLineReader(rl) {
   let closed = false;
@@ -37,38 +41,38 @@ const say = (s) => console.log(`${theme.fridayLabel("friday")}${theme.bold(": ")
 const meta = (s) => console.log(theme.meta("  " + s));
 
 const HELP = `Friday can:
-  • Control your machine (plain English):
-      "arrange my windows side by side"     "free up some RAM"
-      "open notepad and type my address"    "close chrome"   "minimize word"
-      "save this as my work layout"         "set up my work layout"
-  • See your screen:        screen            (what's readable on screen now)
-      windows           (list open windows)       sysinfo / netinfo
-  • Meetings:
-      hear meeting [minutes]   (listen on the mic, then classify + save)
-      minutes <file|text>      (classify a transcript you already have)
-    → for each: what was discussed, decisions, action items (what/who/when),
-      who to inform (who·what·when·how), follow-ups, and a calendar (.ics).
-  • Follow-ups (meetings + mails):
-      followups                (what's still open — overdue first)
-      follow up with <who> about <what> [by <date>]   (track a mail follow-up)
-      done <id>                (close a follow-up)
-  • People:        contacts            (who you owe things to)
-                   contact <name>      (what's open with them)
-  • Screen help:   copilot             (look at the screen, offer to fill a form / explain an error)
-  • Live captions: caption [to <lang>] (subtitle what's being said on the mic; add "to Hindi" to translate)
-  • Recall:        recall <query>      (search files + meetings + mails + follow-ups)
-  • Email:         triage <file|text>  (read a thread → asks, deadline, reply owed → track it)
-  • Extract:       extract <file>      (pull fields from an invoice/contract/doc)
-  • PDF forms:     pdf fields <file>   (list a PDF form's fillable fields)
-  • Spreadsheets:           sheet: a,b,c<newline>1,2,3   (CSV → .xlsx)
-      read <file.xlsx>  (read a workbook)
-  • Documents:              summarize <file>      (PDF/DOCX/TXT → gist + action items)
-  • Quick tools:            calc <expression>     redact <text>
-  • My day:        my day              (one board: follow-ups, machine health, recent screens)
-  • Screen memory: screens             (what you've had on screen)   changed  (what changed since you looked away)
-  • Jarvis mode:   jarvis              (hands-free voice: it hears, sees the screen, acts, talks back)
-  • Autopilot:     do <goal>           (plans + drives multiple apps to finish it; "preview do <goal>" to see the plan first)
-  • Anything else:          just ask — Friday will answer.
+  • Meetings (summary + actions BOTH ways):
+      hear meeting [title]     listen on the mic; ENTER stops. Saved as it goes.
+      minutes <file|text>      a transcript you have — Teams/Zoom .vtt, .docx, .txt, or pasted
+      recordings               saved transcripts (resume an interrupted one)
+      draft notifications      ready-to-send messages for "who to inform" (→ Outlook drafts)
+      prebrief <names>         what's open with these people before you meet
+  • Follow-ups:   followups                    you owe · owed to you · no owner
+                  i owe  /  owed to me
+                  follow up with <who> about <what> [by <date>]     (you owe)
+                  waiting on <who> for <what> [by <date>]           (they owe you)
+                  done <id> · reopen <id> · chase <id>  (drafts a polite reminder)
+                  contacts · contact <name>   (you owe them / they owe you)
+  • Outlook (classic desktop):
+      mail sync                read Inbox + Sent + Calendar (stays on this PC)
+      mail needs reply · mail waiting · draft reply <n> [what to say] · track <n>
+      Friday only SAVES DRAFTS — it never sends.
+  • Dashboard:    dashboard                   your day: owe / owed / mail / calendar
+  • Habits:       habits · forget habit <id>  (what you do after meetings — offered, never automatic)
+  • Files (a copy of the original is always kept):
+      edit <file>: replace "old" with "new" [everywhere]
+      append to <file>: <text>    create file <path>: <text>    open for edit <file.docx>
+      delete <file> (recoverable) · backups · restore <id> · delete backup <id>
+      show <file> · find files <pattern> [in <folder>]
+  • Language:     language english|hindi|hinglish|auto   — you can also type commands in Hinglish:
+                  "kya pending hai", "mujhe kya karna hai", "mujhe kisse kya milna hai", "dashboard dikhao"
+  • About you:    i am <your name> · my email is <address>
+  • Machine control (plain English): "arrange my windows side by side", "free up some RAM", "close chrome"
+      screen · windows · sysinfo · netinfo · do <goal> · preview do <goal>
+  • Documents:    summarize <file> · extract <file> · pdf fields <file> · sheet: a,b<newline>1,2 · read <file.xlsx>
+  • Email text:   triage <file|text>
+  • Other:        my day · screens · changed · copilot · caption [to <lang>] · recall <query> · calc · redact · jarvis
+  • Anything else: just ask.
 Type "exit" to quit.`;
 
 // Pull a contiguous CSV block out of a (possibly prose-wrapped) request.
@@ -96,21 +100,29 @@ async function main() {
   const configured = isConfigured();
   const history = [];
 
+  const io = { say, meta, confirm, readLine };
+
   console.log("\n" + banner.render() + "\n");
-  if (!configured) meta("(no ANTHROPIC_API_KEY set — machine control and local tools work; chat, meeting minutes and document summaries need a key in .env)");
+  meta("AI: " + describeBackend());
+  if (!configured) meta("(no AI model configured — machine control and local tools work; set FRIDAY_LLM=ollama in .env for summaries and chat)");
+  if (!cap.profile.me().configured) meta('tip: tell me who you are so meetings split "you owe" from "owed to you":  i am <your name>');
+  try { const u = cap.transcripts.unfinished(); if (u.length) meta(`${u.length} meeting recording(s) were interrupted — "recordings" to see them`); } catch {}
+  try { const p = cap.habits.pending(); if (p.length) meta(`I noticed ${p.length} new after-meeting habit(s) — say "habits"`); } catch {}
   meta('type "help" to see what I can do, "exit" to quit.\n');
 
   while (true) {
     const raw = await readLine(theme.youLabel("you") + theme.bold(": "));
     if (raw === null) break;
-    const message = raw.trim();
+    const message = language.normalizeCommand(raw.trim());
     if (!message) continue;
     if (/^exit$/i.test(message)) break;
     if (/^help$/i.test(message)) { console.log(HELP); continue; }
     if (/^clear$/i.test(message)) { console.clear(); continue; }
 
     try {
-      if (await handle(message, cap, { configured, history, readLine })) continue;
+      const handled = await handle(message, cap, { configured, history, readLine, io });
+      try { cap.habits.recordCommand(message.toLowerCase()); } catch {}
+      if (handled) continue;
     } catch (e) {
       console.log(theme.fail(`  [something went wrong: ${e.message}]`));
       continue;
@@ -123,6 +135,9 @@ async function main() {
 // Returns true if the message was handled here.
 async function handle(message, cap, ctx) {
   const low = message.toLowerCase();
+
+  // meetings, follow-ups (both ways), Outlook, dashboard, habits, files, language
+  if (await commands.handle(message, cap, ctx, ctx.io)) return true;
 
   // --- see the machine ---
   if (/^(screen|what's on( the)? screen|read( the)? screen)$/.test(low)) {
@@ -170,7 +185,7 @@ async function handle(message, cap, ctx) {
   // --- documents ---
   if (low.startsWith("summarize ")) {
     const target = message.slice(10).trim().replace(/^["']|["']$/g, "");
-    if (!ctx.configured) { meta("document summaries need an ANTHROPIC_API_KEY in .env"); return true; }
+    if (!ctx.configured) { meta("document summaries need an AI model (FRIDAY_LLM in .env)"); return true; }
     const input = fs.existsSync(target) ? target : { text: target };
     const r = await cap.documents.summarize(input);
     const parts = [r.gist || r.summary || ""];
@@ -180,57 +195,11 @@ async function handle(message, cap, ctx) {
     return true;
   }
 
-  // --- hear a live meeting on the mic, then classify + save ---
-  if (/^(hear|listen( to)?)( a| the| my)? (meeting|call|lecture)/.test(low) || /^hear meeting/.test(low)) {
-    if (!ctx.configured) { meta("classifying a meeting needs an ANTHROPIC_API_KEY in .env (the listening itself is free)"); return true; }
-    const mins = (low.match(/(\d+)\s*min/) || [])[1];
-    const maxSeconds = mins ? Number(mins) * 60 : 300;
-    meta(`listening on the mic for up to ${Math.round(maxSeconds / 60)} min — say "stop" or press Ctrl+C in a real meeting. (Windows speech; speak clearly.)`);
-    const r = await cap.meeting.run({ maxSeconds, source: "live meeting (mic)", onChunk: (t) => process.stdout.write(theme.meta("  …" + t + "\n")) });
-    if (!r.ok) { meta("didn't catch enough to work with: " + (r.error || "no speech")); return true; }
-    await presentMeeting(cap, r.analysis, r.saved);
-    return true;
-  }
-
-  // --- classify a transcript / text you already have ---
-  if (low.startsWith("minutes ") || /\b(meeting minutes|summari[sz]e (this|the) meeting)\b/.test(low)) {
-    if (!ctx.configured) { meta("meeting classification needs an ANTHROPIC_API_KEY in .env"); return true; }
-    let transcript = message.replace(/^minutes\s+/i, "").trim();
-    if (fs.existsSync(transcript)) transcript = fs.readFileSync(transcript, "utf8");
-    if (transcript.length < 20) { meta("give me the transcript text or a path to it:  minutes <file|text>"); return true; }
-    const analysis = await cap.meeting.analyze(transcript);
-    const saved = cap.meeting.save(analysis, { source: "transcript" });
-    await presentMeeting(cap, analysis, saved);
-    return true;
-  }
-
-  // --- follow-ups (meetings + mails) ---
-  if (/^follow[- ]?ups?$/.test(low) || /^what('?s| is) (still )?(open|pending|due)/.test(low)) {
-    presentFollowUps(cap);
-    return true;
-  }
-  if (/^(follow up|followup|chase|remind me to follow up)\b/.test(low)) {
-    const m = message.match(/follow[- ]?up (?:with )?(.+?)(?: about (.+?))?(?: by (.+))?$/i) || [];
-    const who = (m[1] || "").trim() || null;
-    const what = (m[2] || m[1] || message).trim();
-    const due = (m[3] || "").trim() || null;
-    const r = cap.followups.addMail({ who, what, due });
-    if (r.error) { meta(r.error); return true; }
-    say(`tracked. I'll keep "${r.followUp.what}"${who ? ` (with ${who})` : ""}${due ? ` due ${due}` : ""} on your open list — type "followups" to see it. [id ${r.followUp.id.slice(-6)}]`);
-    return true;
-  }
-  if (/^done\s+\S+/.test(low)) {
-    const idPart = message.slice(5).trim();
-    const r = cap.followups.done(idPart);
-    say(r.error ? r.error : `closed: ${r.followUp.what}`);
-    return true;
-  }
-
   // --- live captions / translation ---
   if (/^caption\b/.test(low) || /^(subtitle|live caption)/.test(low)) {
     const m = message.match(/\bto\s+([a-z]+)\s*$/i);
     const to = m ? m[1] : null;
-    if (to && !ctx.configured) { meta("translation needs an ANTHROPIC_API_KEY in .env (captions without translation are free)"); return true; }
+    if (to && !ctx.configured) { meta("translation needs an AI model (FRIDAY_LLM in .env) (captions without translation are free)"); return true; }
     meta(`live captions on the mic${to ? ` → translating to ${to}` : ""}. Speak; silence ends it. (Windows speech.)`);
     const r = await cap.liveCaption({ to, maxSeconds: 120, onCaption: (line) => process.stdout.write(theme.meta("  » ") + (line.translated ? theme.fridayText(line.text) + theme.meta(`  (${line.original})`) : line.text) + "\n") });
     meta(`captured ${r.lines.length} line(s).`);
@@ -262,13 +231,6 @@ async function handle(message, cap, ctx) {
     return true;
   }
 
-  // --- contacts / CRM-lite ---
-  if (/^contacts$/.test(low)) {
-    const ppl = cap.contacts.people();
-    if (!ppl.length) { say("no one on your list yet — follow-ups with a named person show up here."); return true; }
-    say("People you owe things to:\n" + ppl.map((p) => `  • ${p.name} — ${p.open} open${p.overdue ? ` (${p.overdue} overdue)` : ""}`).join("\n"));
-    return true;
-  }
   if (/^(contact|owe|who do i owe)\s+\S+/.test(low)) {
     const name = message.replace(/^(contact|owe|who do i owe)\s+/i, "").trim();
     say(cap.contacts.render(cap.contacts.person(name)));
@@ -285,7 +247,7 @@ async function handle(message, cap, ctx) {
 
   // --- email triage ---
   if (/^triage\s+\S+/.test(low) || /^(read|check) (this )?email\b/.test(low)) {
-    if (!ctx.configured) { meta("email triage needs an ANTHROPIC_API_KEY in .env"); return true; }
+    if (!ctx.configured) { meta("email triage needs an AI model (FRIDAY_LLM in .env)"); return true; }
     let thread = message.replace(/^(triage|read email|check email|read this email|check this email)\s*/i, "").trim();
     if (fs.existsSync(thread)) thread = fs.readFileSync(thread, "utf8");
     if (thread.length < 15) { meta("paste the email text or give a path:  triage <file|text>"); return true; }
@@ -300,7 +262,7 @@ async function handle(message, cap, ctx) {
 
   // --- autopilot: plan + drive multiple apps to a goal ---
   if (/^(preview )?do\s+\S+/.test(low) && !/^do (it|that|this)\b/.test(low)) {
-    if (!ctx.configured) { meta("autopilot's planner needs an ANTHROPIC_API_KEY in .env"); return true; }
+    if (!ctx.configured) { meta("autopilot's planner needs an AI model (FRIDAY_LLM in .env)"); return true; }
     const dry = /^preview /.test(low);
     const goal = message.replace(/^(preview )?do\s+/i, "").trim();
     const r = await cap.autopilot(goal, { dryRun: dry, onState: (s) => process.stdout.write(theme.meta(`  [${s.state}] ${s.sub || ""}\n`)) });
@@ -312,7 +274,7 @@ async function handle(message, cap, ctx) {
 
   // --- Jarvis mode: hands-free voice loop ---
   if (/^(jarvis|hey friday|voice mode)$/.test(low)) {
-    if (!ctx.configured) { meta("Jarvis mode's chat needs an ANTHROPIC_API_KEY in .env (listening/acting work without it)"); return true; }
+    if (!ctx.configured) { meta("Jarvis mode's chat needs an AI model (FRIDAY_LLM in .env) (listening/acting work without it)"); return true; }
     meta("Jarvis mode — listening on the mic. Speak; say \"stop listening\" to end. (Windows speech.)");
     const r = await cap.jarvis({ greeting: "I'm listening.", onState: (s) => process.stdout.write(theme.meta(`  [${s.state}] ${s.sub || ""}\n`)) });
     meta(`done — ${r.turns} exchange(s).`);
@@ -321,7 +283,7 @@ async function handle(message, cap, ctx) {
 
   // --- document field extraction ---
   if (/^extract\s+\S+/.test(low)) {
-    if (!ctx.configured) { meta("extraction needs an ANTHROPIC_API_KEY in .env"); return true; }
+    if (!ctx.configured) { meta("extraction needs an AI model (FRIDAY_LLM in .env)"); return true; }
     const target = message.slice(8).trim().replace(/^["']|["']$/g, "");
     let txt = target, kind = null;
     if (fs.existsSync(target)) { try { txt = (await cap.documents.read(target)).text || cap.documents.read(target); } catch { txt = fs.readFileSync(target, "utf8"); } }
@@ -368,44 +330,8 @@ async function handle(message, cap, ctx) {
     ctx.history.push({ role: "user", content: message }, { role: "friday", content: reply });
     return true;
   }
-  meta('I\'m not sure how to handle that. Type "help" to see what I can do. (Chat needs an ANTHROPIC_API_KEY in .env.)');
+  meta('I\'m not sure how to handle that. Type "help" to see what I can do. (Chat needs an AI model (FRIDAY_LLM in .env).)');
   return true;
-}
-
-async function presentMeeting(cap, analysis, saved) {
-  say(cap.meeting.renderNotes(analysis));
-  const events = cap.meeting.toCalendar(analysis);
-  if (events.length) {
-    const dest = path.join(process.cwd(), "out", `meeting-${Date.now()}.ics`);
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    cap.meeting.writeIcs(dest, events, { name: analysis.title });
-    meta(`${events.length} dated item(s) → calendar saved: ${dest}`);
-  }
-  const extras = require("../src/work/meetingExtras");
-  const per = extras.perAttendee(analysis);
-  if (per.length) meta("Per person:\n" + extras.renderPerAttendee(per).split("\n").map((l) => "    " + l).join("\n"));
-  if (saved && saved.opened) meta(`saved this meeting + ${saved.opened.length} follow-up(s) to your record book — type "followups" any time.`);
-  if ((analysis.notifications || []).length) meta(`say "draft notifications" to get ready-to-send messages for the ${analysis.notifications.length} people to inform.`);
-}
-
-function presentFollowUps(cap) {
-  const items = cap.followups.list({ status: "open" });
-  if (!items.length) { say("nothing open — you're all caught up. 🎉"); return; }
-  const s = cap.followups.stats();
-  const order = ["overdue", "today", "soon", "later", "undated"];
-  const labels = { overdue: "OVERDUE", today: "Today", soon: "This week", later: "Later", undated: "No date" };
-  const lines = [`You have ${s.open} open follow-up(s)${s.overdue ? ` — ${s.overdue} overdue` : ""}:`];
-  for (const b of order) {
-    const grp = items.filter((f) => f.when === b);
-    if (!grp.length) continue;
-    lines.push("\n" + labels[b] + ":");
-    for (const f of grp) {
-      const tag = f.source === "mail" ? "✉" : f.kind === "notify" ? "📣" : "•";
-      lines.push(`  ${tag} ${f.what}${f.who ? ` — ${f.who}` : ""}${f.due ? ` (${String(f.due).slice(0, 10)})` : ""}${f.channel ? ` [${f.channel}]` : ""}   [id ${f.id.slice(-6)}]`);
-    }
-  }
-  lines.push('\n(close one with  done <id>)');
-  say(lines.join("\n"));
 }
 
 function fmt(o) {
