@@ -307,10 +307,43 @@ function createCapabilities({ llm = require("../llm/client"), approve = async ()
     return r.reply;
   }
 
+  // Screen memory / rewind — remembers what's been on screen (free UIA text).
+  const screenMemory = {
+    capture: () => require("../desktop/screenMemory").capture({ read: () => require("../desktop/screenIntel").read() }),
+    query: (q, o) => require("../desktop/screenMemory").query(q, o),
+    timeline: (o) => require("../desktop/screenMemory").timeline(o),
+    around: (at, o) => require("../desktop/screenMemory").around(at, o),
+    prune: (o) => require("../desktop/screenMemory").prune(o),
+  };
+
+  // My Day board — composed from the sources Friday has (follow-ups, health, screen recap).
+  const myDay = (opts = {}) => {
+    const parts = {};
+    try { parts.followups = require("../work/followupDigest").digest(); } catch {}
+    try { const si = require("../desktop/systemInfo").summarize(); if (typeof si === "string") parts.health = si; } catch {}
+    try { parts.recap = require("../desktop/screenMemory").timeline({ limit: 3 }).map((r) => r.preview); } catch {}
+    const board = require("../work/myDay").compose({ ...parts, ...opts });
+    return { board, text: require("../work/myDay").render(board) };
+  };
+
+  // Meeting live-assist — during a meeting, surface past context (records recall).
+  const _mlaLookup = (term) => require("../work/universalRecall").search(term, { limit: 3 });
+  const meetingLiveAssist = {
+    run: (opts = {}) => require("../work/meetingLiveAssist").createLiveAssist({ listen: (o) => require("../desktop/listen").listen(o), lookup: _mlaLookup, onCue: opts.onCue, turnTimeoutSec: opts.turnTimeoutSec }).run(opts),
+    assist: (text) => require("../work/meetingLiveAssist").assist(text, { lookup: _mlaLookup }),
+  };
+
+  // Screen visual-diff — "what changed since I looked away?"
+  const screenDiff = {
+    diff: (b, a) => require("../work/screenDiff").diff(b, a),
+    sinceLookAway: (opts = {}) => { const d = require("../work/screenDiff").sinceLookAway(require("../desktop/screenMemory").load(), opts); return { ...d, text: require("../work/screenDiff").render(d) }; },
+  };
+
   return {
     operateApp, manageWindows, processControl, openApp, closeApp, layouts, desktopDo,
     seeScreen, systemInfo, networkInfo,
-    meeting, followups, contacts, recallAll, mail, scheduling, docExtract, pdfForms, meetingExtras, operateReliability, jarvis, autopilot, screenCopilot, liveCaption, sheets, documents, compose, calc, text, redact, chat,
+    meeting, followups, contacts, recallAll, mail, scheduling, docExtract, pdfForms, meetingExtras, operateReliability, jarvis, autopilot, screenCopilot, liveCaption,
+    screenMemory, myDay, meetingLiveAssist, screenDiff, sheets, documents, compose, calc, text, redact, chat,
   };
 }
 

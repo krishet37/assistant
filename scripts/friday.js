@@ -64,6 +64,8 @@ const HELP = `Friday can:
       read <file.xlsx>  (read a workbook)
   • Documents:              summarize <file>      (PDF/DOCX/TXT → gist + action items)
   • Quick tools:            calc <expression>     redact <text>
+  • My day:        my day              (one board: follow-ups, machine health, recent screens)
+  • Screen memory: screens             (what you've had on screen)   changed  (what changed since you looked away)
   • Jarvis mode:   jarvis              (hands-free voice: it hears, sees the screen, acts, talks back)
   • Autopilot:     do <goal>           (plans + drives multiple apps to finish it; "preview do <goal>" to see the plan first)
   • Anything else:          just ask — Friday will answer.
@@ -239,6 +241,24 @@ async function handle(message, cap, ctx) {
   if (/^(copilot|watch screen|what('?s| is) actionable)$/.test(low)) {
     const r = await cap.screenCopilot.tick();
     say(r.suggestions.length ? r.suggestions.map((s) => `  (noticed) ${s.text}`).join("\n") : "Nothing on screen needs me right now.");
+    return true;
+  }
+
+  // --- my day board ---
+  if (/^(my day|brief|briefing|good morning)$/.test(low)) {
+    try { await cap.screenMemory.capture(); } catch {}
+    say(cap.myDay().text);
+    return true;
+  }
+
+  // --- screen memory / rewind ---
+  if (/^screens$/.test(low)) {
+    const tl = cap.screenMemory.timeline({ limit: 10 });
+    say(tl.length ? "Recent screens:\n" + tl.map((s) => `  • ${String(s.when).slice(11, 16)} ${s.window || "?"} — ${s.preview}`).join("\n") : "(no screens remembered yet — I capture when a window is focused)");
+    return true;
+  }
+  if (/^(changed|what changed)$/.test(low)) {
+    say(cap.screenDiff.sinceLookAway({ awayMs: 120000 }).text);
     return true;
   }
 
