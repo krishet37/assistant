@@ -542,6 +542,8 @@ function askTitleAndRecordNow() {
 async function stopListening() {
   const wasMeeting = liveMode === "meeting";
   $("#stopBtn").disabled = true;
+  setListening("stopped"); // mic off now; the transcript finishes in the background
+  if (wasMeeting) toast("Stopped. Finishing the transcript…");
   try {
     const r = await call("stopListening");
     if (wasMeeting) { if (r.analysed) afterAnalysis(r); else toast(r.reason || "Stopped. The transcript is saved — summarise it from Meetings."); }
@@ -630,7 +632,7 @@ F.onEvent(({ event, data }) => {
   else if (event === "question") showAssist({ question: data.text });
   else if (event === "brief-due") toast(`${data.event.subject} starts soon — open Today for the brief.`);
   else if (event === "open-brief") openBrief(data.event);
-  else if (event === "progress") toast(`${data.label}: ${data.part}/${data.of}`);
+  else if (event === "progress") { if (data && data.label) toast(data.of > 1 ? `${data.label}: ${data.part}/${data.of}` : data.label); }
   else if (event === "meeting") { if (current === "home") refresh(); }
   else if (event === "hotkey" && data.action === "speak") speak();
   else if (event === "hotkey" && data.action === "suggest") runSuggest();

@@ -158,7 +158,28 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.session.setPermissionRequestHandler((_wc, _perm, cb) => cb(false)); // the page itself gets no mic/camera
-  win.on("close", (e) => { if (!quitting) { e.preventDefault(); win.hide(); } }); // close = hide to tray
+  win.on("close", (e) => {
+    if (quitting) return;
+    e.preventDefault();
+    const live = (() => { try { return api.state().listening; } catch { return null; } })();
+    if (!live) { win.hide(); return; } // nothing recording: close = hide to tray
+    // Closing the window while recording: people expect that to stop it, so ask.
+    const choice = dialog.showMessageBoxSync(win, {
+      type: "question", title: "Friday is recording",
+      message: live.mode === "meeting" ? "Stop recording this meeting?" : "Stop listening?",
+      detail: "Friday will save the transcript and write the summary and action items.",
+      buttons: ["Stop and save", "Keep recording in the background", "Cancel"], defaultId: 0, cancelId: 2, noLink: true,
+    });
+    if (choice === 2) return;
+    win.hide();
+    if (choice === 0) {
+      api.stopListening().then((r) => {
+        if (r && r.analysed && Notification.isSupported()) new Notification({ title: "Meeting saved", body: "Summary and action items are ready in Friday." }).show();
+      }).catch(() => {});
+    } else if (Notification.isSupported()) {
+      new Notification({ title: "Friday is still recording", body: "Right-click the red Friday icon by the clock and choose Stop listening." }).show();
+    }
+  });
 }
 
 app.whenReady().then(() => {
@@ -221,7 +242,18 @@ function startMeetingReminders() {
 }
 
 app.on("second-instance", showWindow);
-app.on("before-quit", () => { quitting = true; try { api.stopListening({ analyse: false }); } catch {} });
+// Quitting while recording: stop the mic and save the transcript first (it can
+// be analysed later from Meetings), then quit. Never leave the mic running.
+let stoppingForQuit = false;
+app.on("before-quit", (e) => {
+  quitting = true;
+  const live = (() => { try { return api.state().listening; } catch { return null; } })();
+  if (!live || stoppingForQuit) return;
+  e.preventDefault();
+  stoppingForQuit = true;
+  const done = () => { for (const w of BrowserWindow.getAllWindows()) { try { w.destroy(); } catch {} } app.quit(); };
+  Promise.race([api.stopListening({ analyse: false, cancel: true }).catch(() => {}), new Promise((r) => setTimeout(r, 8000))]).then(done, done);
+});
 app.on("will-quit", () => globalShortcut.unregisterAll());
 app.on("window-all-closed", () => { /* stay in the tray */ });
 

@@ -39,14 +39,16 @@ function createCallListen({ meName = () => "Me" } = {}) {
       win.loadFile(path.join(__dirname, "audio-capture.html")).then(() => win.webContents.send("capture:start", { callAudio }));
       const cleanup = () => { ipcMain.removeListener("capture:chunk", onChunk); ipcMain.removeListener("capture:status", onSt); ipcMain.removeListener("capture:stopped", onStopped); try { win.destroy(); } catch {} };
       let finishing = null;
-      const finish = () => finishing || (finishing = (async () => {
+      const finish = ({ onProgress } = {}) => finishing || (finishing = (async () => {
         try { win.webContents.send("capture:stop"); } catch {}
-        await Promise.race([ack, new Promise((r) => setTimeout(r, 4000))]);
-        cleanup();
-        const r = await tx.finish();
-        resolveDone({ ok: true, failures: r.failures });
+        await Promise.race([ack, new Promise((r) => setTimeout(r, 3000))]);
+        cleanup(); // the mic and call audio are off from here
+        const r = await tx.finish({ onProgress });
+        resolveDone({ ok: true, failures: r.failures, dropped: r.dropped });
+        return r;
       })());
-      return { stop: () => { finish(); }, finish, done, pending: () => tx.pending() };
+      const cancel = () => { tx.cancel(); return finish(); };
+      return { stop: () => { finish(); }, finish, cancel, done, pending: () => tx.pending() };
     },
   };
 }

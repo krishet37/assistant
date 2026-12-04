@@ -73,17 +73,17 @@ function createMerger({ commit, holdMs = 12000, now = () => Date.now() }) {
 }
 
 // The live pipeline used by the app while a meeting is recorded.
-function createCallTranscriber({ dir, onText, onState = () => {}, meName = "Me", transcribe = require("./whisper").transcribeWav, keepAudio = process.env.FRIDAY_KEEP_AUDIO === "1", minRms = 0.006 }) {
+function createCallTranscriber({ dir, onText, onState = () => {}, meName = "Me", transcribe = require("./whisper").transcribeWav, cancel = () => require("./whisper").cancelAll(), keepAudio = process.env.FRIDAY_KEEP_AUDIO === "1", minRms = 0.006 }) {
   fs.mkdirSync(dir, { recursive: true });
   const queue = [];
-  let busy = false, stopped = false, seq = 0, failures = 0;
+  let busy = false, stopped = false, cancelled = false, seq = 0, failures = 0, dropped = 0;
   const merger = createMerger({ commit: (x) => onText(x.text, x.speaker, x) });
   const ticker = setInterval(() => merger.tick(), 2000);
 
   async function work() {
     if (busy) return;
     busy = true;
-    while (queue.length) {
+    while (queue.length && !cancelled) {
       const job = queue.shift();
       onState({ queued: queue.length });
       try {
@@ -100,7 +100,7 @@ function createCallTranscriber({ dir, onText, onState = () => {}, meName = "Me",
     busy = false;
   }
 
-  return {
+  const api = {
     // chunk = { channel: "me"|"them", pcm: Int16Array, sampleRate, start, end }
     addChunk(chunk) {
       if (stopped) return false;
@@ -112,16 +112,27 @@ function createCallTranscriber({ dir, onText, onState = () => {}, meName = "Me",
       work();
       return true;
     },
-    // Stop taking audio, finish what's queued, commit every line.
-    async finish() {
+    // Stop taking audio, finish what's queued (for at most maxWaitMs — a slow
+    // PC must never leave Stop hanging), commit every line.
+    async finish({ maxWaitMs = Number(process.env.FRIDAY_WHISPER_FINISH_MS) || 90000, onProgress = () => {} } = {}) {
       stopped = true;
-      while (busy || queue.length) await new Promise((r) => setTimeout(r, 200));
+      const until = Date.now() + maxWaitMs;
+      while ((busy || queue.length) && Date.now() < until) { onProgress({ left: queue.length + (busy ? 1 : 0) }); await new Promise((r) => setTimeout(r, 250)); }
+      if (busy || queue.length) api.cancel();
+      while (busy) await new Promise((r) => setTimeout(r, 50));
       clearInterval(ticker);
       merger.flush();
-      return { failures };
+      return { failures, dropped };
+    },
+    // Stop at once: drop what's still waiting and kill a running transcription.
+    cancel() {
+      stopped = true; cancelled = true;
+      for (const j of queue.splice(0)) { dropped++; if (!keepAudio) { try { fs.unlinkSync(j.file); } catch {} } }
+      try { cancel(); } catch {}
     },
     pending: () => queue.length + merger.size(),
   };
+  return api;
 }
 
 module.exports = { wav, rms, overlap, createMerger, createCallTranscriber };

@@ -265,13 +265,20 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
       return { transcriptId: t.id, file: t.file };
     },
     // Stop listening. A meeting is then analysed (unless analyse:false).
-    async stopListening({ analyse = true } = {}) {
+    async stopListening({ analyse = true, cancel = false } = {}) {
       if (!live) return { stopped: false };
       const cur = live; live = null;
       clearTimeout(cur.timer);
-      if (cur.handle && cur.handle.finish) { emit("progress", { label: "Finishing the transcript", part: 1, of: 1 }); try { await cur.handle.finish(); } catch {} }
-      else { try { cur.handle && cur.handle.stop(); } catch {} }
+      // The recording bar goes away the moment Stop is pressed; transcribing what
+      // is still queued happens after, with a progress line.
       emit("listen", { state: "stopped", mode: cur.mode });
+      if (cancel && cur.handle && cur.handle.cancel) { try { await cur.handle.cancel(); } catch {} }
+      else if (cur.handle && cur.handle.finish) {
+        let lastLeft = -1;
+        try { await cur.handle.finish({ onProgress: ({ left }) => left !== lastLeft && (lastLeft = left, true) && emit("progress", { label: left ? `Finishing the transcript (${left} part${left === 1 ? "" : "s"} left)` : "Finishing the transcript", part: 1, of: 1 }) }); } catch {}
+        if (cur.mode === "meeting") emit("progress", null);
+      }
+      else { try { cur.handle && cur.handle.stop(); } catch {} }
       if (cur.mode !== "meeting") return { stopped: true };
       const text = cur.transcript.text();
       cur.transcript.finish();

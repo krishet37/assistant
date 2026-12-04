@@ -550,6 +550,45 @@ const TODAY = "2026-12-04"; // a Friday
     srv.close();
   });
 
+  await t("stop never hangs: a slow PC's Whisper backlog is cut off, and the UI hears 'stopped' first", async () => {
+    const CA = require("../src/desktop/callAudio");
+    const dir = path.join(TMP, "slow"); const lines = []; let killed = 0;
+    const tx = CA.createCallTranscriber({ dir, onText: (x) => lines.push(x), transcribe: () => new Promise((r) => setTimeout(() => r("slow words here"), 400)), cancel: () => { killed++; } });
+    const loud = () => { const a = new Int16Array(16000); for (let i = 0; i < a.length; i++) a[i] = (i % 40 < 20 ? 6000 : -6000); return a; };
+    for (let i = 0; i < 8; i++) tx.addChunk({ channel: i % 2 ? "them" : "me", pcm: loud(), sampleRate: 16000 });
+    const t0 = Date.now(); const prog = [];
+    const r = await tx.finish({ maxWaitMs: 600, onProgress: (p) => prog.push(p.left) });
+    const took = Date.now() - t0;
+    assert.ok(took < 1500, `finish took ${took} ms`);
+    assert.ok(r.dropped > 0 && killed === 1, JSON.stringify(r));
+    assert.ok(prog.length && prog[0] > 0);
+    // a fresh one, cancelled outright
+    const tx2 = CA.createCallTranscriber({ dir: path.join(TMP, "slow2"), onText: () => {}, transcribe: () => new Promise((r) => setTimeout(() => r("x"), 300)), cancel: () => { killed++; } });
+    for (let i = 0; i < 5; i++) tx2.addChunk({ channel: "me", pcm: loud(), sampleRate: 16000 });
+    tx2.cancel(); const t1 = Date.now(); await tx2.finish({ maxWaitMs: 5000 }); assert.ok(Date.now() - t1 < 800);
+    assert.ok(!tx2.addChunk({ channel: "me", pcm: loud(), sampleRate: 16000 }), "no new audio after cancel");
+    // appApi: 'stopped' is emitted before the slow finish completes
+    const events = []; let finishDone = false;
+    const slowListen = { kind: "call", startContinuous(o) { setTimeout(() => o.onReady({ me: true }), 1); return { stop() {}, finish: async () => { await new Promise((r) => setTimeout(r, 300)); finishDone = true; }, cancel: async () => { finishDone = true; }, done: new Promise(() => {}) }; } };
+    const api = require("../src/friday/appApi").createAppApi({ cap: {}, emit: (e, d) => events.push([e, d, finishDone]), listenImpl: slowListen });
+    api.startMeeting({ title: "Slow" });
+    const p = api.stopListening({ analyse: false });
+    const stoppedEv = events.find(([e, d]) => e === "listen" && d.state === "stopped");
+    assert.ok(stoppedEv && stoppedEv[2] === false, "UI told 'stopped' before the transcript finished");
+    assert.strictEqual(api.state().listening, null);
+    await p; assert.ok(finishDone);
+    api.startMeeting({ title: "Quit" }); finishDone = false;
+    const q0 = Date.now(); await api.stopListening({ analyse: false, cancel: true }); assert.ok(Date.now() - q0 < 200 && finishDone, "quit cancels instead of waiting");
+  });
+  await t("whisper: greedy decoding by default (fast enough for live), beam settable", async () => {
+    const W = require("../src/desktop/whisper"); let args;
+    await W.transcribeWav("a.wav", { env: { FRIDAY_WHISPER_BIN: "w", FRIDAY_WHISPER_MODEL: "m" }, run: async (_b, a) => { args = a; return "ok"; } });
+    assert.strictEqual(args[args.indexOf("-bs") + 1], "1");
+    await W.transcribeWav("a.wav", { env: { FRIDAY_WHISPER_BIN: "w", FRIDAY_WHISPER_MODEL: "m", FRIDAY_WHISPER_BEAM: "5" }, run: async (_b, a) => { args = a; return "ok"; } });
+    assert.strictEqual(args[args.indexOf("-bo") + 1], "5");
+    assert.strictEqual(typeof W.cancelAll, "function");
+  });
+
   try { fs.rmSync(TMP, { recursive: true, force: true }); } catch {}
   console.log(`\n${fail ? "" : "OK — "}${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

@@ -62,6 +62,13 @@ $lines += 'FRIDAY_WHISPER_LANG=auto'
 Set-Content -Path $envFile -Value $lines -Encoding ascii
 
 Write-Host ' Testing Whisper...'
-$test = & $cli.FullName --help 2>&1 | Select-Object -First 1
+# whisper-cli prints its help on stderr; PowerShell 5 treats that as an error
+# under 'Stop', so relax it for this one check and judge by whether it ran.
+$ErrorActionPreference = 'Continue'
+$null = & $cli.FullName --help 2>&1
+if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 1) {
+  Write-Host " Whisper is installed but did not start (code $LASTEXITCODE). It may need the Microsoft Visual C++ Redistributable:"
+  Write-Host '   https://aka.ms/vs/17/release/vc_redist.x64.exe'
+}
 Write-Host " Whisper ready: $($cli.FullName)"
 Write-Host ' Restart Friday. Settings -> Meeting audio should say "Both sides of the call".'

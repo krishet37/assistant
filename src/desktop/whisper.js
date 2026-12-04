@@ -60,20 +60,31 @@ function clean(stdout) {
     .trim();
 }
 
+// Every whisper-cli we start, so Stop / Quit can kill them instead of waiting.
+const running = new Set();
 function defaultRun(bin, args, timeoutMs) {
   return new Promise((resolve, reject) => {
-    execFile(bin, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024, encoding: "utf8" }, (err, stdout, stderr) => {
-      if (err) return reject(new Error(String(stderr || err.message).split(/\r?\n/).filter(Boolean).slice(-1)[0] || "whisper failed"));
+    const child = execFile(bin, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024, encoding: "utf8" }, (err, stdout, stderr) => {
+      running.delete(child);
+      if (err) return reject(new Error(child.cancelled ? "cancelled" : String(stderr || err.message).split(/\r?\n/).filter(Boolean).slice(-1)[0] || "whisper failed"));
       resolve(stdout);
     });
+    running.add(child);
   });
+}
+function cancelAll() {
+  for (const c of running) { c.cancelled = true; try { c.kill(); } catch {} }
+  running.clear();
 }
 
 async function transcribeWav(file, { env = process.env, run = defaultRun, lang } = {}) {
   const c = config(env);
   if (!c.ok && run === defaultRun) throw new Error(c.problem);
-  const args = ["-m", c.model, "-f", file, "-l", lang || c.lang, "-t", String(c.threads), "-nt", "-np", "--prompt", prompt(env)];
+  // Beam size 1 (greedy) is several times faster on a laptop CPU, which keeps
+  // live transcription from falling behind; FRIDAY_WHISPER_BEAM=5 for max accuracy.
+  const beam = String(Math.max(1, Number(env.FRIDAY_WHISPER_BEAM) || 1));
+  const args = ["-m", c.model, "-f", file, "-l", lang || c.lang, "-t", String(c.threads), "-bs", beam, "-bo", beam, "-nt", "-np", "--prompt", prompt(env)];
   return clean(await run(c.bin, args, Number(env.FRIDAY_WHISPER_TIMEOUT_MS) || 180000));
 }
 
-module.exports = { config, transcribeWav, clean, prompt, NOISE };
+module.exports = { config, transcribeWav, cancelAll, clean, prompt, NOISE };
