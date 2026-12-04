@@ -245,6 +245,19 @@ const TODAY = "2026-12-04"; // a Friday
     assert.ok(/&lt;b&gt;/.test(ran.args.html), "body escaped");
   });
 
+  await t("outlook: errors explained in plain words; the connection check reports mailbox and counts", async () => {
+    assert.ok(/Classic Outlook isn't installed/.test(outlook.explain(new Error("Retrieving the COM class factory ... failed due to the following error: 80040154 Class not registered"))));
+    assert.ok(/different rights|new Outlook/.test(outlook.explain(new Error("80080005 Server execution failed"))));
+    assert.ok(/took too long/.test(outlook.explain(Object.assign(new Error("x"), { killed: true }))));
+    const ok = await outlook.check({ run: async (script) => { assert.ok(/GetDefaultFolder\(6\)/.test(script)); return { ok: true, user: "Manish Mishra", email: "manish@x.org", inbox: 1200, sent: 400, version: "16.0" }; } });
+    assert.strictEqual(ok.inbox, 1200);
+    const bad = await outlook.check({ run: async () => ({ ok: false, error: "80040154 Class not registered" }) });
+    assert.ok(!bad.ok && /classic Outlook/.test(bad.error));
+    const ps = require("../src/desktop/ps");
+    const f = ps.tempScript('Write-Output "quotes \"inside\" survive"');
+    assert.ok(fs.readFileSync(f, "utf8").startsWith("\uFEFF")); fs.unlinkSync(f);
+  });
+
   // ── habits ───────────────────────────────────────────────────────────────
   await t("habits: a repeated after-meeting action becomes a suggestion, then needs approval", () => {
     const ev = [];

@@ -88,12 +88,15 @@ Friday in the tray with the mic off.
 
 Type `help` inside Friday for every command.
 
-## Setup
+## Setup (Windows)
 
-```sh
-npm install
-copy .env.example .env        # then set FRIDAY_ME_NAME, and the model if you want another
-```
+1. Install **Node.js** (LTS) from nodejs.org and **Ollama** from ollama.com, then run `ollama pull qwen3:8b`.
+2. `git clone https://github.com/krishet37/assistant.git C:\friday\assistant` (a short folder outside OneDrive).
+3. Double-click **Setup Friday.bat**. It installs everything, makes sure Electron really downloaded, creates `.env`, and puts a **Friday** shortcut on the Desktop and in the Start menu.
+4. Start Friday from the Desktop icon.
+
+After every `git pull`, double-click **Setup Friday.bat** again. It only fetches what's missing.
+In PowerShell, use `npm.cmd` instead of `npm` if scripts are disabled on the PC.
 
 **Local AI (default).** Install [Ollama](https://ollama.com), then:
 

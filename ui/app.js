@@ -310,7 +310,13 @@ async function chase(f, btn) {
 
 // ── mail ─────────────────────────────────────────────────────────────────
 async function syncMail(btn) {
-  await busy(btn, async () => { const r = await call("mailSync"); toast(`${r.received} in · ${r.sent} out · ${r.needsReply} need a reply`); refresh(); });
+  await busy(btn, async () => {
+    try { const r = await F.call("mailSync"); toast(`Synced: ${r.received} received, ${r.sent} sent, ${r.needsReply} need a reply.`); refresh(); }
+    catch (e) {
+      const msg = String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+      dialog("Mail didn't sync", [h("p", { text: msg }), h("p", { class: "muted small", text: "Settings → Test Outlook connection shows whether Friday can reach Outlook." })], [{ label: t("close") }, { label: "Open Settings", primary: true, run: async () => go("settings") }]);
+    }
+  });
 }
 async function renderMail() {
   const M = await call("mail");
@@ -428,6 +434,14 @@ async function renderSettings() {
     h("section", { class: "panel" }, h("h2", { text: t("s.model") }),
       s.backend === "ollama" ? (s.ollama.running ? h("label", { class: "f" }, `Ollama · ${s.ollama.host}`, model) : h("p", { class: "muted", text: t("s.ollamaOff") })) : h("p", { text: "Claude via the Anthropic API (set in .env)" }),
       h("p", { class: "muted small", text: "Bigger models write better Hindi and Hinglish summaries. qwen3:14b or gemma3:12b if your PC has 16 GB+ memory." }),
+      h("h2", { style: "margin-top:14px", text: "Outlook" }),
+      h("div", { id: "olCheck", class: "small muted", text: "Friday reads classic Outlook on this PC." }),
+      h("div", { style: "margin-top:8px;display:flex;gap:8px;flex-wrap:wrap" },
+        h("button", { class: "btn small", onclick: (e) => busy(e.currentTarget, async () => {
+          const r = await call("outlookCheck");
+          $("#olCheck").replaceChildren(r.ok ? h("span", {}, h("b", { text: "Connected. " }), `${r.user || "Your mailbox"}${r.email ? ` (${r.email})` : ""} — ${r.inbox} mails in Inbox, ${r.sent} in Sent. Outlook ${r.version || ""}.`) : h("span", {}, h("b", { text: "Not connected. " }), r.error));
+        }), text: "Test Outlook connection" }),
+        F.makeShortcuts ? h("button", { class: "btn small", onclick: async () => { try { const m = await F.makeShortcuts(); toast(m.length ? "Shortcuts made: Friday on your Desktop and in the Start menu." : "Couldn't make the shortcut."); } catch (e) { toast(String(e.message || e)); } }, text: "Make desktop shortcut" }) : null),
       h("h2", { style: "margin-top:14px", text: "Meeting audio" }),
       h("p", { class: "small", text: s.whisper.ok ? `Both sides of the call, transcribed on this PC with Whisper (${s.whisper.model}, language: ${s.whisper.lang}).` : `Mic only, English, using Windows' speech engine. For both sides of the call and Hindi: set up Whisper — ${s.whisper.problem}.` }),
       h("h2", { style: "margin-top:14px", text: t("s.keys") }), h("p", { class: "small" }, `${t("mic.speak")}: ${hotkeys.speak}`, h("br"), `${t("mic.record")}: ${hotkeys.meeting}`, h("br"), `What should I say?: ${hotkeys.suggest || "Alt+Shift+S"}`),
@@ -503,7 +517,22 @@ let recordWs = () => workspace;
 async function startMeeting(title) {
   try { await call("startMeeting", { title: title || "Meeting", workspace: recordWs(), brief: pendingBrief }); recordWs = () => workspace; pendingBrief = null; setListening("starting", "meeting", title || "Meeting"); } catch {}
 }
-function askTitleAndRecord() {
+let callCapture = null;
+async function audioReady() {
+  if (callCapture === null) { try { callCapture = (await call("state")).callCapture; } catch { callCapture = false; } }
+  return callCapture;
+}
+async function askTitleAndRecord() {
+  if (!(await audioReady())) {
+    return dialog("Transcripts will be poor without Whisper", [
+      h("p", { text: "Whisper isn't set up on this PC, so Friday would use Windows' old speech engine. It gets most words wrong with Indian English, Hindi and Hinglish, and only hears your mic." }),
+      h("p", {}, h("b", { text: "Fix: " }), "double-click ", h("b", { text: "Setup Whisper.bat" }), " in Friday's folder (one-time, about 600 MB), then restart Friday."),
+      h("p", { class: "muted small", text: "Or, after a Teams/Zoom call, use Import MoM, tracker or transcript with the meeting's own transcript file." }),
+    ], [{ label: t("cancel") }, { label: "Record anyway", run: async () => askTitleAndRecordNow() }]);
+  }
+  askTitleAndRecordNow();
+}
+function askTitleAndRecordNow() {
   const inp = h("input", { placeholder: "Meeting name", style: "width:100%" });
   const sel = h("select", {}, ...workspaces.map((w) => h("option", { value: w.id, selected: w.id === workspace, text: w.name })));
   recordWs = () => sel.value;

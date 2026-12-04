@@ -17,3 +17,6 @@ usage-log.jsonl
 Thumbs.db
 .vscode/
 .idea/
+
+# local speech model (Setup Whisper.bat)
+whisper/

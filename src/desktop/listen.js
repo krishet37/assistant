@@ -90,7 +90,7 @@ function startContinuous({ onText = () => {}, onReady = () => {}, culture = proc
   let child, buf = "", err = "", stopped = false;
   const done = new Promise((resolve) => {
     try {
-      child = spawnFn("powershell", ["-NoProfile", "-NonInteractive", "-Command", CONT_SCRIPT(culture)], { windowsHide: true });
+      child = require("./ps").spawnPsFile(CONT_SCRIPT(culture), {}, spawnFn);
     } catch (e) { resolve({ ok: false, error: e.message }); return; }
     child.stdout.on("data", (d) => {
       buf += d.toString("utf8");

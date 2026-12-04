@@ -357,6 +357,7 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
     },
 
     // ── mail ─────────────────────────────────────────────────────────────
+    async outlookCheck() { return outlook.check(); },
     async mailSync() {
       const c = await outlook.sync();
       const ins = mailNow();

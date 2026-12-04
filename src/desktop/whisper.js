@@ -18,9 +18,20 @@ const fs = require("fs");
 const os = require("os");
 const { execFile } = require("child_process");
 
+// Also finds a Whisper installed by "Setup Whisper.bat" in Friday's own
+// whisper\ folder, even if .env wasn't updated.
+function findLocal() {
+  const path = require("path");
+  const dir = path.join(__dirname, "..", "..", "whisper");
+  if (!fs.existsSync(dir)) return {};
+  const walk = (d, depth = 0) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isFile() && /^whisper-cli(\.exe)?$/i.test(e.name)) return p; if (e.isDirectory() && depth < 3) { const r = walk(p, depth + 1); if (r) return r; } } return null; };
+  const model = fs.readdirSync(dir).filter((f) => /^ggml-.*\.bin$/i.test(f)).map((f) => path.join(dir, f)).sort((a, b) => fs.statSync(b).size - fs.statSync(a).size)[0];
+  return { bin: walk(dir) || "", model: model || "" };
+}
 function config(env = process.env) {
-  const bin = env.FRIDAY_WHISPER_BIN || "";
-  const model = env.FRIDAY_WHISPER_MODEL || "";
+  const local = env.FRIDAY_WHISPER_BIN && env.FRIDAY_WHISPER_MODEL ? {} : findLocal();
+  const bin = env.FRIDAY_WHISPER_BIN || local.bin || "";
+  const model = env.FRIDAY_WHISPER_MODEL || local.model || "";
   const ok = !!(bin && model && fs.existsSync(bin) && fs.existsSync(model));
   return { bin, model, lang: env.FRIDAY_WHISPER_LANG || "auto", threads: Number(env.FRIDAY_WHISPER_THREADS) || Math.max(2, Math.min(8, os.cpus().length - 1)), ok,
     problem: ok ? null : !bin || !model ? "Whisper isn't set up (FRIDAY_WHISPER_BIN and FRIDAY_WHISPER_MODEL in .env)" : !fs.existsSync(bin) ? `can't find ${bin}` : `can't find ${model}` };

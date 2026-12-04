@@ -21,6 +21,10 @@ const { createCapabilities } = require("../src/friday/capabilities");
 const { createAppApi } = require("../src/friday/appApi");
 
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
+// Friday's window is simple, so graphics acceleration buys nothing — and on
+// many company laptops it stops the window from ever appearing. Off unless
+// FRIDAY_GPU=1.
+if (process.env.FRIDAY_GPU !== "1") app.disableHardwareAcceleration();
 
 let win = null, tray = null, quitting = false;
 const pendingApprovals = new Map();
@@ -76,6 +80,20 @@ ipcMain.handle("friday:openPath", async (_e, p) => {
   const err = await shell.openPath(resolved);
   if (err) throw new Error(err);
   return true;
+});
+// Desktop + Start-menu shortcuts that start Friday without a terminal.
+ipcMain.handle("friday:makeShortcuts", () => {
+  if (process.platform !== "win32") throw new Error("shortcuts are for Windows");
+  const exe = process.execPath, root = path.join(__dirname, "..");
+  const opts = { target: exe, args: `"${path.join(__dirname, "app-main.js")}"`, cwd: root, icon: exe, iconIndex: 0, description: "Start Friday" };
+  const made = [];
+  for (const dir of [app.getPath("desktop"), path.join(app.getPath("appData"), "Microsoft", "Windows", "Start Menu", "Programs")]) {
+    const p = path.join(dir, "Friday.lnk");
+    if (shell.writeShortcutLink(p, "create", opts) || shell.writeShortcutLink(p, "replace", opts)) made.push(p);
+  }
+  const code = path.join(app.getPath("desktop"), "Friday code.lnk");
+  shell.writeShortcutLink(code, "replace", { target: root, description: "Friday's code folder" }) || shell.writeShortcutLink(code, "create", { target: root, description: "Friday's code folder" });
+  return made;
 });
 ipcMain.handle("friday:showInFolder", (_e, p) => { shell.showItemInFolder(path.resolve(String(p || ""))); return true; });
 
@@ -136,6 +154,7 @@ function createWindow() {
   });
   win.loadFile(path.join(__dirname, "app.html"));
   win.once("ready-to-show", () => win.show());
+  setTimeout(() => { if (win && !win.isDestroyed() && !win.isVisible()) win.show(); }, 5000); // never stay invisible
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.session.setPermissionRequestHandler((_wc, _perm, cb) => cb(false)); // the page itself gets no mic/camera

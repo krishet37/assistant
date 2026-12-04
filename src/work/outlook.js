@@ -17,7 +17,6 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { execFile } = require("child_process");
 const { dataPath, readJson, writeJson } = require("../friday/paths");
 const { loggedGate } = require("../safety/gateLog");
 
@@ -98,26 +97,61 @@ $d.Save()
 [pscustomobject]@{ ok = $true; id = [string]$d.EntryID; subject = [string]$d.Subject } | ConvertTo-Json -Compress
 `;
 
-// Runs a script with its arguments in a temp JSON file (path via env var).
+// Runs a script (from a temp .ps1 file, via src/desktop/ps) with its arguments
+// in a temp JSON file whose path is passed in an environment variable.
 // Asynchronous, so the app window never freezes while Outlook is read.
-function runPs(script, args, { timeoutMs = 180000 } = {}) {
-  if (process.platform !== "win32") return Promise.reject(new Error("Outlook integration needs Windows with classic Outlook installed."));
+async function runPs(script, args, { timeoutMs = 180000 } = {}) {
+  if (process.platform !== "win32") throw new Error("Outlook integration needs Windows with classic Outlook installed.");
   const tmp = path.join(os.tmpdir(), `friday-ps-${process.pid}-${Date.now()}.json`);
   fs.writeFileSync(tmp, JSON.stringify(args), { encoding: "utf8", mode: 0o600 });
-  return new Promise((resolve, reject) => {
-    execFile("powershell", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script], {
-      timeout: timeoutMs, windowsHide: true, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, FRIDAY_PS_ARGS: tmp }, encoding: "utf8",
-    }, (err, stdout, stderr) => {
-      try { fs.unlinkSync(tmp); } catch {}
-      if (err) {
-        const msg = String(stderr || err.message || err);
-        if (/80040154|Class not registered|ComObject/i.test(msg)) return reject(new Error("couldn't open Outlook — Friday needs classic Outlook (not 'new Outlook') installed and signed in."));
-        return reject(new Error("Outlook didn't answer: " + msg.split(/\r?\n/).filter(Boolean).slice(-2).join(" ").slice(0, 240)));
-      }
-      try { resolve(JSON.parse(String(stdout).replace(/^\uFEFF/, "").trim().split(/\r?\n/).pop())); }
-      catch (e) { reject(new Error("Outlook returned something Friday couldn't read: " + e.message)); }
-    });
-  });
+  try {
+    const out = await require("../desktop/ps").runPsFile(script, { env: { ...process.env, FRIDAY_PS_ARGS: tmp }, timeoutMs });
+    const last = out.trim().split(/\r?\n/).filter(Boolean).pop() || "";
+    try { return JSON.parse(last); } catch (e) { throw new Error("Outlook returned something Friday couldn't read: " + last.slice(0, 160)); }
+  } catch (e) {
+    throw new Error(explain(e));
+  } finally { try { fs.unlinkSync(tmp); } catch {} }
+}
+
+// Turn Outlook / COM errors into what to do about them.
+function explain(e) {
+  const msg = String((e && e.message) || e);
+  if (/couldn't read|Outlook integration needs/.test(msg)) return msg;
+  if (e && e.killed) return "Outlook took too long to answer. Open classic Outlook, wait until it has finished loading mail, then try again.";
+  if (/80040154|Class not registered|REGDB_E_CLASSNOTREG/i.test(msg)) return "Classic Outlook isn't installed or isn't set up on this PC. Friday needs classic Outlook (not 'new Outlook' or Outlook on the web).";
+  if (/80080005|CO_E_SERVER_EXEC_FAILURE|server execution failed/i.test(msg)) return "Outlook refused the connection. This happens when Outlook and Friday run with different rights (one 'as administrator'), or when 'new Outlook' is switched on. Close Outlook, open classic Outlook normally (not as administrator), then try again.";
+  if (/8004010F|profile|MAPI_E_NOT_FOUND|logon/i.test(msg)) return "Outlook has no mail profile yet. Open classic Outlook once, sign in to your mailbox, then try again.";
+  if (/80070005|access is denied|E_ACCESSDENIED/i.test(msg)) return "Outlook blocked Friday (access denied). If Outlook asked 'a program is trying to access e-mail', choose Allow. Your IT may also block programmatic access.";
+  if (/not recognized|cannot find.*powershell/i.test(msg)) return "Windows PowerShell isn't available on this PC, which Friday uses to talk to Outlook.";
+  return "Outlook didn't answer: " + msg.split(/\r?\n/).filter((l) => l.trim() && !/^\s*(At |\+|CategoryInfo|FullyQualifiedErrorId)/.test(l)).slice(0, 2).join(" ").slice(0, 260);
+}
+
+// A quick health check for Settings: is classic Outlook reachable, whose
+// mailbox is it, how many mails are in the Inbox.
+const CHECK_SCRIPT = `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$ErrorActionPreference = 'Stop'
+$r = [ordered]@{ ok = $false }
+try {
+  $running = $true
+  try { $ol = [Runtime.InteropServices.Marshal]::GetActiveObject('Outlook.Application') } catch { $running = $false; $ol = New-Object -ComObject Outlook.Application }
+  $ns = $ol.GetNamespace('MAPI')
+  $r.version = [string]$ol.Version
+  $r.wasRunning = $running
+  $r.user = [string]$ns.CurrentUser.Name
+  try { $ae = $ns.CurrentUser.AddressEntry; $u = $ae.GetExchangeUser(); $r.email = if ($u) { [string]$u.PrimarySmtpAddress } else { [string]$ae.Address } } catch {}
+  $r.inbox = [int]$ns.GetDefaultFolder(6).Items.Count
+  $r.sent = [int]$ns.GetDefaultFolder(5).Items.Count
+  $r.ok = $true
+} catch { $r.error = [string]$_.Exception.Message }
+$r | ConvertTo-Json -Compress
+`;
+async function check({ run = runPs } = {}) {
+  try {
+    const r = await run(CHECK_SCRIPT, {}, { timeoutMs: 90000 });
+    if (!r.ok) return { ok: false, error: explain(new Error(r.error || "unknown")) };
+    return r;
+  } catch (e) { return { ok: false, error: e.message }; }
 }
 
 const arr = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]);
@@ -167,4 +201,4 @@ async function createDraft({ to = "", cc = "", subject = "", body = "", replyTo 
   return { ok: !!r.ok, id: r.id, subject: r.subject, note: "saved in Outlook → Drafts. Friday never sends — review and send it yourself." };
 }
 
-module.exports = { sync, load, createDraft, normalizeMsg, toHtml, runPs, SYNC_SCRIPT, DRAFT_SCRIPT, cacheFile };
+module.exports = { check, explain, CHECK_SCRIPT, sync, load, createDraft, normalizeMsg, toHtml, runPs, SYNC_SCRIPT, DRAFT_SCRIPT, cacheFile };
