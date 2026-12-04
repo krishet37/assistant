@@ -57,6 +57,7 @@ const ANALYSIS_SCHEMA = {
           what: { type: "string", description: "the task" },
           owner: { type: "string", description: "who must do it, if named (\"me\" if it is the user)" },
           owedTo: { type: "string", description: "who it is for / delivered to, if clear (\"me\" if it is for the user)" },
+          timeline: { type: "string", description: "the timeline exactly as said, e.g. 'Immediate', 'Ongoing', '08-Dec-26', 'by end of month'" },
           due: { type: "string", description: "a due date as ISO 8601 if a date/day was stated; else omit" },
         },
       },
@@ -158,6 +159,11 @@ async function analyze(transcript, opts = {}) {
   const llm = opts.llm || require("../llm/client");
   if (typeof transcript !== "string" || !transcript.trim()) throw new Error("a transcript is required");
   const today = opts.today || localDate();
+  // A written MoM with an action-item table is read exactly, without a model.
+  if (opts.mom !== false) {
+    const mom = require("./momParse").parse(transcript, { today });
+    if (mom) return { ...normalize(mom), language: "en", parts: 1, source: "mom-table" };
+  }
   const lang = opts.language || language.replyLanguage(transcript.slice(0, 4000));
   const parts = splitTranscript(transcript, opts.chunkChars || chunkSize());
   const onProgress = opts.onProgress || (() => {});
@@ -243,7 +249,11 @@ function normalize(r = {}) {
     attendees: arr(r.attendees).filter((p) => p && p.name),
     discussed: arr(r.discussed),
     decisions: arr(r.decisions),
-    actionItems: arr(r.actionItems).map((x) => ({ ...x, due: cleanDate(x.due) })),
+    actionItems: arr(r.actionItems).map((x) => {
+      let due = cleanDate(x.due), timeline = x.timeline || null, kind = x.timelineKind || null, done = !!x.done;
+      if (timeline && !kind) { const t = require("./dates").parseTimeline(timeline); kind = t.kind; if (!due) due = t.due; if (t.kind === "done") done = true; }
+      return { ...x, due, timeline, timelineKind: kind || (due ? "date" : null), done };
+    }),
     notifications: arr(r.notifications).map((n) => ({ ...n, when: cleanDate(n.when) })),
     followUps: arr(r.followUps).map((f) => ({ ...f, due: cleanDate(f.due) })),
     ...(r.language ? { language: r.language } : {}),
@@ -257,10 +267,11 @@ function normalize(r = {}) {
 //   owner is someone else, no recipient  -> "theirs"  (you're waiting on them)
 //   owner is someone else, for a 3rd     -> "others"  (FYI)
 //   no owner                             -> "unassigned"
+const ownersOf = (o) => String(o || "").split(/\s*(?:&|,|\/|\band\b|\+)\s*/i).map((x) => x.trim()).filter(Boolean);
 function direction(owner, owedTo, { defaultIfNoOwner = "unassigned" } = {}) {
   const me = (x) => profile.isMe(x);
   if (!owner || !String(owner).trim()) return owedTo && me(owedTo) ? "unassigned" : defaultIfNoOwner;
-  if (me(owner)) return "mine";
+  if (me(owner) || ownersOf(owner).some(me)) return "mine";
   if (!owedTo || me(owedTo)) return "theirs";
   return "others";
 }
@@ -282,9 +293,9 @@ function renderNotes(a = {}) {
   }
   if (a.actionItems.length) {
     const items = toFollowUps(a).filter((f) => f.kind === "action");
-    const due = (f) => (f.due ? ` (by ${f.due})` : "");
+    const due = (f) => (f.timeline ? ` (${f.timeline})` : f.due ? ` (by ${f.due})` : "");
     const groups = [
-      ["mine", "YOU OWE:", (f) => `  ☐ ${f.what}${f.counterpart ? ` → for ${f.counterpart}` : ""}${due(f)}`],
+      ["mine", "YOU OWE:", (f) => `  ${f.done ? "☑" : "☐"} ${f.what}${f.counterpart ? ` → for ${f.counterpart}` : ""}${f.with ? ` (with ${f.with})` : ""}${due(f)}`],
       ["theirs", "OWED TO YOU:", (f) => `  ⏳ ${f.owner}: ${f.what}${due(f)}`],
       ["others", "Others (FYI):", (f) => `  · ${f.owner}${f.counterpart ? ` → ${f.counterpart}` : ""}: ${f.what}${due(f)}`],
       ["unassigned", "No owner yet:", (f) => `  ? ${f.what}${due(f)}`],
@@ -319,7 +330,12 @@ function toFollowUps(a = {}) {
   const items = [];
   for (const x of a.actionItems) {
     const dir = direction(x.owner, x.owedTo);
-    items.push({ kind: "action", direction: dir, what: x.what, owner: dir === "mine" ? "me" : clean(x.owner), counterpart: dir === "theirs" ? "me" : clean(x.owedTo), who: other(dir, x.owner, x.owedTo), due: x.due || null });
+    const co = ownersOf(x.owner).filter((o) => !me(o));
+    items.push({
+      kind: "action", direction: dir, what: x.what, owner: dir === "mine" ? "me" : clean(x.owner), counterpart: dir === "theirs" ? "me" : clean(x.owedTo),
+      who: other(dir, x.owner, x.owedTo), with: dir === "mine" && co.length ? co.join(" & ") : null, due: x.due || null,
+      timeline: x.timeline || null, timelineKind: x.timelineKind || null, done: !!x.done, status: x.status || null,
+    });
   }
   for (const n of a.notifications) {
     const dir = direction(n.by, n.who === undefined ? null : n.who, { defaultIfNoOwner: profile.me().configured ? "unassigned" : "mine" });
@@ -346,4 +362,4 @@ function toCalendarEvents(a = {}, { remindMinutes = 1440 } = {}) {
   return events;
 }
 
-module.exports = { analyze, renderNotes, toFollowUps, toCalendarEvents, normalize, direction, mergeAnalyses, splitTranscript, chunkSize, ANALYSIS_SCHEMA };
+module.exports = { ownersOf, analyze, renderNotes, toFollowUps, toCalendarEvents, normalize, direction, mergeAnalyses, splitTranscript, chunkSize, ANALYSIS_SCHEMA };

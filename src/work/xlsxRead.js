@@ -31,7 +31,7 @@ function parseSharedStrings(xml) {
 
 // Parse one worksheet XML into a dense matrix of cell values (strings/numbers).
 function parseSheet(xml, shared) {
-  const rowsXml = xml.match(/<row\b[\s\S]*?<\/row>/g) || [];
+  const rowsXml = String(xml).replace(/<row\b[^>]*\/>/g, "").match(/<row\b[\s\S]*?<\/row>/g) || [];
   const matrix = [];
   for (const rx of rowsXml) {
     const cells = rx.match(/<c\b[\s\S]*?(?:\/>|<\/c>)/g) || [];
@@ -66,16 +66,27 @@ function readWorkbook(file) {
   const parts = unzip(buf);
   const shared = parseSharedStrings(parts["xl/sharedStrings.xml"] && parts["xl/sharedStrings.xml"].toString("utf8"));
   const wb = parts["xl/workbook.xml"] ? parts["xl/workbook.xml"].toString("utf8") : "";
-  const names = (wb.match(/<sheet\b[^>]*name="([^"]*)"/g) || []).map((s) => xmlUnescape((s.match(/name="([^"]*)"/) || [])[1] || ""));
-  // Worksheet files are sheet1.xml, sheet2.xml… in workbook order.
-  const sheetFiles = Object.keys(parts).filter((p) => /^xl\/worksheets\/sheet\d+\.xml$/.test(p)).sort((a, b) => (+a.match(/(\d+)\.xml/)[1]) - (+b.match(/(\d+)\.xml/)[1]));
+  const sheetTags = wb.match(/<sheet\b[^>]*\/?>/g) || [];
+  // Map each sheet to its file through workbook.xml.rels (sheet files aren't
+  // always numbered in tab order — Excel online renumbers them).
+  const rels = parts["xl/_rels/workbook.xml.rels"] ? parts["xl/_rels/workbook.xml.rels"].toString("utf8") : "";
+  const target = {};
+  for (const r of rels.match(/<Relationship\b[^>]*>/g) || []) {
+    const id = (r.match(/\bId="([^"]+)"/) || [])[1], t = (r.match(/\bTarget="([^"]+)"/) || [])[1];
+    if (id && t) target[id] = ("xl/" + t.replace(/^\/?xl\//, "").replace(/^\//, "")).replace(/\/\.\//g, "/");
+  }
+  const fallback = Object.keys(parts).filter((p) => /^xl\/worksheets\/sheet\d+\.xml$/.test(p)).sort((a, b) => (+a.match(/(\d+)\.xml/)[1]) - (+b.match(/(\d+)\.xml/)[1]));
   const sheets = {};
   const sheetNames = [];
-  sheetFiles.forEach((f, i) => {
-    const name = names[i] || `Sheet${i + 1}`;
+  sheetTags.forEach((tag, i) => {
+    const name = xmlUnescape((tag.match(/\bname="([^"]*)"/) || [])[1] || `Sheet${i + 1}`);
+    const rid = (tag.match(/\br:id="([^"]+)"/) || [])[1];
+    const file = (rid && target[rid] && parts[target[rid]] && target[rid]) || fallback[i];
+    if (!file || !parts[file]) return;
     sheetNames.push(name);
-    sheets[name] = parseSheet(parts[f].toString("utf8"), shared);
+    sheets[name] = parseSheet(parts[file].toString("utf8"), shared);
   });
+  if (!sheetTags.length) fallback.forEach((f, i) => { sheetNames.push(`Sheet${i + 1}`); sheets[`Sheet${i + 1}`] = parseSheet(parts[f].toString("utf8"), shared); });
   return { sheetNames, sheets };
 }
 

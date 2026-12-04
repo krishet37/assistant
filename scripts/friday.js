@@ -72,6 +72,7 @@ const HELP = `Friday can:
       show <file> · find files <pattern> [in <folder>]
   • Language:     language english|hindi|hinglish|auto   — you can also type commands in Hinglish:
                   "kya pending hai", "mujhe kya karna hai", "mujhe kisse kya milna hai", "dashboard dikhao"
+  • Dashboards:   workspace walmart · workspace initiatives · who owes what to whom
   • About you:    i am <your name> · my email is <address>
   • Machine control (plain English): "arrange my windows side by side", "free up some RAM", "close chrome"
       screen · windows · sysinfo · netinfo · do <goal> · preview do <goal>

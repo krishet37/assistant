@@ -8,7 +8,7 @@ const F = window.friday;
 //    controls what Friday WRITES: summaries, replies, drafts) ──────────────
 const T = {
   en: {
-    "nav.home": "Today", "nav.meetings": "Meetings", "nav.ledger": "Ledger", "nav.mail": "Mail", "nav.files": "Files", "nav.habits": "Habits", "nav.settings": "Settings",
+    "nav.home": "Today", "nav.meetings": "Meetings", "nav.ledger": "Ledger", "nav.timeline": "Timeline", "nav.mail": "Mail", "nav.files": "Files", "nav.habits": "Habits", "nav.settings": "Settings",
     "mic.speak": "Speak", "mic.record": "Record meeting", "mic.stop": "Stop", "mic.listening": "Listening for your command…", "mic.recording": "Recording", "mic.heardNothing": "Didn't catch that.",
     "cmd.run": "Ask", "cmd.ph": "Ask Friday, or type a command — e.g. waiting on Rahul for the invoice by Friday",
     "approve.title": "Friday wants to", "approve.no": "Don't allow", "approve.yes": "Allow",
@@ -19,7 +19,7 @@ const T = {
     "needreply": "Waiting on your reply", "waiting": "You're waiting on", "sync": "Sync mail", "synced": "synced", "draftreply": "Draft reply", "track": "Track",
     "nomail": "Mail isn't synced yet. Friday reads classic Outlook on this PC — nothing leaves it.", "allclear": "No mail is waiting on you.",
     "noticed": "Friday noticed a habit", "allow": "Yes, offer it", "no": "No", "interrupted": "A recording was interrupted — its transcript is saved.", "summarise": "Summarise it",
-    "m.record": "Record a meeting", "m.import": "Import transcript file", "m.paste": "Paste transcript", "m.none": "No meetings yet. Record one, or import the transcript Teams or Zoom saves (.vtt / .docx).",
+    "m.record": "Record a meeting", "m.import": "Import MoM, tracker or transcript", "m.paste": "Paste MoM or transcript", "m.none": "No meetings in this dashboard yet. Record one, or import the transcript Teams or Zoom saves (.vtt / .docx).",
     "m.youowe": "You owe", "m.owedtoyou": "Owed to you", "m.others": "Between others", "m.unassigned": "No owner yet", "m.decisions": "Decisions", "m.inform": "Who to tell",
     "m.drafts": "Draft messages to tell them", "m.recap": "Email the recap", "m.cal": "Add dates to calendar", "m.transcript": "Open transcript", "m.offer": "You usually do this after these meetings:", "m.doit": "Do it now",
     "tile.add": "Add to ledger", "tile.msgs": "Messages to send", "l.add": "Add", "l.iowe": "I owe them", "l.theyowe": "They owe me", "l.who": "Who", "l.what": "What", "l.by": "By when", "l.byph": "Friday, kal, 12 Dec…", "l.open": "Open", "l.closed": "Closed",
@@ -52,6 +52,17 @@ const $ = (s) => document.querySelector(s);
 const view = $("#view");
 const toast = (msg) => { const el = $("#toast"); el.textContent = msg; el.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("show"), 4200); };
 const fmtDate = (iso) => { if (!iso) return ""; const d = new Date(String(iso).length === 10 ? iso + "T00:00:00" : iso); return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" }); };
+// The timeline as Manish's team writes it: Immediate, Ongoing, 08 Dec, 14–15 Dec, Done…
+function tl(f) {
+  const k = f.timelineKind;
+  if (k === "ongoing") return "Ongoing";
+  if (k === "immediate") return "Immediate";
+  if (k === "done") return "Done";
+  if (k === "range" && f.timeline) return f.timeline;
+  if (f.due) return fmtDate(f.due);
+  return f.timeline || "No timeline";
+}
+const tlClass = (f) => "when" + (f.when === "overdue" && f.timelineKind !== "ongoing" ? " is-late" : f.timelineKind === "immediate" ? " is-now" : "");
 const ago = (hours) => (hours < 24 ? `${Math.max(1, Math.round(hours))}h` : `${Math.round(hours / 24)}d`);
 const fmtTime = (iso) => new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false });
 
@@ -67,12 +78,12 @@ async function busy(btn, fn) {
 
 // ── navigation ───────────────────────────────────────────────────────────
 let current = "home";
-const views = { home: renderHome, meetings: renderMeetings, ledger: renderLedger, mail: renderMail, files: renderFiles, habits: renderHabits, settings: renderSettings };
+const views = { home: renderHome, timeline: renderTimeline, meetings: renderMeetings, ledger: renderLedger, mail: renderMail, files: renderFiles, habits: renderHabits, settings: renderSettings };
 function go(name, opts) {
   if (name !== current) $("#convo").classList.remove("open");
   current = name;
   document.querySelectorAll(".rail button[data-view]").forEach((b) => b.setAttribute("aria-current", b.dataset.view === name ? "page" : "false"));
-  setTitle(t("nav." + (name === "home" ? "home" : name)), "");
+  setTitle(t("nav." + (name === "home" ? "home" : name)), ["meetings", "ledger", "mail", "timeline"].includes(name) ? wsName() : "");
   view.replaceChildren();
   Promise.resolve(views[name](opts)).catch(() => {});
 }
@@ -93,8 +104,10 @@ function itemRow(f, side) {
     h("div", { class: "meta" },
       f.who && side === "dena" && f.kind !== "notify" ? h("span", {}, "→ ", h("span", { class: "who", text: f.who })) : null,
       f.who && side === "lena" ? h("span", { class: "who", text: f.who }) : null,
-      f.due ? h("span", { class: "when" + (late ? " is-late" : ""), text: (late ? t("late") + " · " : "") + fmtDate(f.due) }) : f.dueText ? h("span", { text: f.dueText }) : null,
-      f.sourceTitle && f.sourceTitle !== f.what && f.source === "meeting" ? h("span", { text: f.sourceTitle }) : null),
+      h("span", { class: tlClass(f), text: (late && f.timelineKind !== "ongoing" ? t("late") + ", " : "") + tl(f) }),
+      f.with ? h("span", { text: `with ${f.with}` }) : null,
+      f.sourceTitle && f.sourceTitle !== f.what && (f.source === "meeting" || f.source === "tracker") ? h("span", { text: f.sourceTitle }) : null,
+      f.note ? h("span", { class: "note", text: f.note.split("\n")[0].slice(0, 140) }) : null),
     h("div", { class: "acts" },
       side === "lena" ? h("button", { class: "btn small", onclick: (e) => chase(f, e.currentTarget), text: t("chase") }) : null,
       h("button", { class: "btn small", onclick: async () => { await call("done", f.id); toast(`${t("done")}: ${f.what}`); refresh(); }, text: t("done") })));
@@ -103,7 +116,7 @@ function itemRow(f, side) {
 async function renderHome() {
   const [home, st] = await Promise.all([call("home"), call("state")]);
   const name = st.me.name ? st.me.name.split(" ")[0] : "";
-  setTitle(`${t("greet." + home.greeting)}${name ? ", " + name : ""}`, new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" }));
+  setTitle(`${t("greet." + home.greeting)}${name ? ", " + name : ""}`, `${home.workspace.name} — ${new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}`);
   const s = home.stats;
   const parts = [];
   view.append(h("p", { class: "summary" }, ...sentence(s, home)));
@@ -134,22 +147,30 @@ async function renderHome() {
   else if (!home.mail.needsReply.length) mailPanel.append(h("div", { class: "empty", text: t("allclear") }));
   else mailPanel.append(h("ul", { class: "mails" }, ...home.mail.needsReply.map((m) => h("li", {}, h("span", { class: "s", text: m.subject }),
     h("span", { class: "m", text: `${m.from}${m.deadline ? " · " + fmtDate(m.deadline) : ""}` }), h("button", { class: "btn small a", onclick: () => replyComposer(m), text: t("draftreply") })))),
-    home.mail.needsReplyTotal > home.mail.needsReply.length ? h("button", { class: "btn ghost small", onclick: () => go("mail"), text: `+${home.mail.needsReplyTotal - home.mail.needsReply.length}` }) : null);
+    ...(home.mail.needsReplyTotal > home.mail.needsReply.length ? [h("button", { class: "btn ghost small", onclick: () => go("mail"), text: `+${home.mail.needsReplyTotal - home.mail.needsReply.length}` })] : []));
   right.append(mailPanel);
   if (home.mail && home.mail.waitingOn.length) right.append(h("section", { class: "panel" }, h("h2", {}, t("waiting")),
     h("ul", { class: "mails" }, ...home.mail.waitingOn.map((m) => h("li", {}, h("span", { class: "s", text: `${m.who}: ${m.subject}` }), h("span", { class: "m", text: `${m.waitingDays}d` }), h("button", { class: "btn small a", onclick: async () => { await call("track", { id: m.id, kind: "waiting" }); toast(t("track") + " ✓"); refresh(); }, text: t("track") }))))));
+  const dueSpan = (f) => h("span", { class: "due" + (f.when === "overdue" && f.timelineKind !== "ongoing" ? " is-late" : ""), text: ` — ${f.when === "overdue" && f.timelineKind !== "ongoing" ? "late, " : ""}${tl(f)}` });
+  const cell = (arr) => (arr.length ? h("ul", {}, ...arr.map((f) => h("li", {}, f.what, dueSpan(f)))) : h("span", { class: "none", text: "—" }));
+  const me = name || "You";
+  const owes = h("section", { class: "panel owes", "aria-label": "Who owes what to whom" }, h("h2", {}, "Who owes what to whom"),
+    home.people.length ? h("table", {}, h("thead", {}, h("tr", {}, h("th", { text: "Person" }), h("th", { class: "d", text: `${me} owes them` }), h("th", { class: "l", text: `They owe ${me}` }))),
+      h("tbody", {}, ...home.people.map((p) => h("tr", {}, h("td", { class: "p", text: p.name }), h("td", {}, cell(p.iOwe)), h("td", {}, cell(p.theyOwe))))))
+      : h("div", { class: "empty", text: `Nothing open in ${home.workspace.name}. Record or import a meeting, or add an item to the ledger.` }),
+    home.between.length ? h("div", { class: "between" }, h("div", { text: "Between others" }), h("ul", { style: "margin:4px 0 0;padding-left:16px" }, ...home.between.map((b) => h("li", {}, h("b", { text: b.from }), " → ", h("b", { text: b.to }), `: ${b.what}`, b.due ? ` (${fmtDate(b.due)})` : "")))) : null);
   const ico = (d) => { const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.setAttribute("viewBox", "0 0 24 24"); const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", d); svg.append(p); return svg; };
   const last = home.meetings[0];
   const shortcuts = h("section", { class: "shortcuts", "aria-label": "Shortcuts" },
-    h("button", { class: "tile", onclick: (e) => importTranscript(e.currentTarget) }, ico("M12 4v11M7 10l5 5 5-5M5 19h14"), h("span", { class: "tt", text: t("m.import") }), h("span", { class: "td", text: ".vtt · .docx · .txt" })),
-    h("button", { class: "tile", onclick: () => pasteTranscript() }, ico("M8 4h8v3H8zM6 6H5v15h14V6h-1M9 12h6M9 16h4"), h("span", { class: "tt", text: t("m.paste") }), h("span", { class: "td", text: "Teams · Zoom · notes" })),
+    h("button", { class: "tile", onclick: (e) => importTranscript(e.currentTarget) }, ico("M12 4v11M7 10l5 5 5-5M5 19h14"), h("span", { class: "tt", text: t("m.import") }), h("span", { class: "td", text: "Excel tracker, Word, text, Teams" })),
+    h("button", { class: "tile", onclick: () => pasteTranscript() }, ico("M8 4h8v3H8zM6 6H5v15h14V6h-1M9 12h6M9 16h4"), h("span", { class: "tt", text: t("m.paste") }), h("span", { class: "td", text: "From email or Teams" })),
     h("button", { class: "tile", onclick: (e) => syncMail(e.currentTarget) }, ico("M3 6h18v12H3zM3 7l9 6 9-6"), h("span", { class: "tt", text: t("sync") }), h("span", { class: "td", text: "Outlook" })),
     h("button", { class: "tile", onclick: () => go("ledger") }, ico("M12 5v14M5 12h14"), h("span", { class: "tt", text: t("tile.add") }), h("span", { class: "td", text: "You owe / owed to you" })),
     last ? h("button", { class: "tile", onclick: () => go("meetings", { select: last.id }) }, ico("M4 6h16M4 12h10M4 18h7"), h("span", { class: "tt", text: t("tile.msgs") }), h("span", { class: "td", text: last.title })) : null,
     h("button", { class: "tile", onclick: () => go("files") }, ico("M6 3h8l4 4v14H6zM14 3v4h4"), h("span", { class: "tt", text: t("f.choose") }), h("span", { class: "td", text: t("f.keep") })));
   const recent = home.meetings.length ? h("section", { class: "panel" }, h("h2", {}, t("nav.meetings")),
     h("ul", { class: "mails" }, ...home.meetings.map((m) => h("li", {}, h("span", { class: "s", text: m.title }), h("span", { class: "m", text: `${fmtDate(m.date)} — ${String(m.summary || "").slice(0, 120)}` }), h("button", { class: "btn small a", onclick: () => go("meetings", { select: m.id }), text: "Open" }))))) : null;
-  view.append(h("div", { class: "homegrid" }, h("div", {}, ledger, shortcuts, recent), right));
+  view.append(h("div", { class: "homegrid" }, h("div", {}, ledger, owes, shortcuts, recent), right));
 }
 
 function sentence(s, home) {
@@ -181,7 +202,7 @@ async function renderMeetings(opts = {}) {
 async function meetingDoc(id) {
   const m = await call("meeting", id);
   const by = (d) => m.items.filter((f) => f.direction === d);
-  const li = (f, showOwner) => h("li", {}, showOwner && f.who ? h("b", { text: f.who + ": " }) : null, f.what, f.due ? h("span", { class: "muted", text: ` — ${fmtDate(f.due)}` }) : null, f.status === "done" ? h("span", { class: "muted", text: " ✓" }) : null);
+  const li = (f, showOwner) => h("li", {}, showOwner && f.who ? h("b", { text: f.who + ": " }) : null, f.what, f.with ? h("span", { class: "muted", text: ` (with ${f.with})` }) : null, h("span", { class: "muted", text: ` — ${f.status === "done" ? "Done" : tl(f)}` }));
   const doc = h("article", { class: "doc" }, h("h2", { text: m.title }), h("p", { class: "lead", text: `${fmtDate(m.date)}${m.attendees && m.attendees.length ? " — " + m.attendees.map((a) => a.name).join(", ") : ""}` }), h("p", { text: m.summary }));
   if (m.habitOffers.length) doc.append(h("div", { class: "notice" }, h("div", { text: t("m.offer") }), ...m.habitOffers.map((o) => h("div", { class: "row" }, h("span", { text: o.label }), h("button", { class: "btn small primary", onclick: (e) => busy(e.currentTarget, () => runHabit(o.id, m.id)), text: t("m.doit") })))));
   doc.append(h("div", { class: "twoway" },
@@ -207,9 +228,13 @@ async function runHabit(habitId, recordId) {
 }
 
 async function importTranscript(btn) {
-  const p = await F.pickFile({ title: t("m.import"), filters: [{ name: "Transcripts", extensions: ["vtt", "srt", "docx", "txt", "md", "json", "pdf"] }] });
+  const p = await F.pickFile({ title: t("m.import"), filters: [{ name: "MoM, tracker or transcript", extensions: ["xlsx", "xlsm", "docx", "txt", "md", "vtt", "srt", "json", "pdf"] }] });
   if (!p) return;
-  await busy(btn, async () => { const r = await call("importTranscript", p); afterAnalysis(r); });
+  await busy(btn, async () => {
+    const r = await call("importFile", p);
+    if (r.kind === "tracker") { toast(`Tracker imported: ${r.added} new, ${r.updated} updated (${r.sheets.join(", ")}).`); go("timeline"); }
+    else afterAnalysis(r);
+  });
 }
 function pasteTranscript() {
   const ta = h("textarea", { rows: 12, placeholder: "Priya: …\nKrish: …" });
@@ -219,6 +244,30 @@ function afterAnalysis(r) {
   if (r.duplicate) toast("This meeting was already saved — nothing duplicated.");
   else toast(`Saved — ${r.opened} item(s) added to your ledger.`);
   go("meetings", { select: r.recordId });
+}
+
+// ── timeline ─────────────────────────────────────────────────────────────
+async function renderTimeline() {
+  const T = await call("timeline");
+  const G = T.groups;
+  const sections = [["late", "Late"], ["today", "Today and immediate"], ["week", "Next 7 days"], ["month", "Next 31 days"], ["later", "Later"], ["ongoing", "Ongoing"], ["none", "No timeline yet"]];
+  const total = Object.values(G).reduce((n, g) => n + g.length, 0);
+  if (!total) { view.append(h("div", { class: "empty" }, `Nothing open in ${T.workspace}. Import the MoM or the tracker and every item shows up here in date order.`, h("br"), h("button", { class: "btn primary", onclick: (e) => importTranscript(e.currentTarget), text: t("m.import") }))); return; }
+  const tlv = h("div", { class: "tlv" });
+  for (const [k, label] of sections) {
+    if (!G[k].length) continue;
+    tlv.append(h("h2", { class: "tlh" + (k === "late" ? " late" : ""), text: `${label}`, }, h("span", { class: "n", text: ` ${G[k].length}` })));
+    tlv.append(h("ol", { class: "tll" }, ...G[k].map((f) => h("li", { class: `dir-${f.direction}` },
+      h("div", { class: "tld" }, h("span", { class: "d1", text: f.due && !["ongoing"].includes(f.timelineKind) ? new Date(f.due + "T00:00:00").getDate() : "" }), h("span", { class: "d2", text: f.due && f.timelineKind !== "ongoing" ? new Date(f.due + "T00:00:00").toLocaleDateString("en-IN", { month: "short" }) : "" })),
+      h("div", { class: "tlb" },
+        h("div", { class: "tlw" }, h("b", { text: f.from }), f.to ? [" → ", h("b", { text: f.to })] : null),
+        h("div", { class: "what", text: f.what }),
+        h("div", { class: "meta" }, h("span", { class: tlClass(f), text: tl(f) }), f.team || f.sourceTitle ? h("span", { text: f.team || f.sourceTitle }) : null, f.note ? h("span", { class: "note", text: f.note.split("\n")[0].slice(0, 160) }) : null)),
+      h("div", { class: "acts" },
+        f.direction === "theirs" ? h("button", { class: "btn small", onclick: (e) => chase(f, e.currentTarget), text: t("chase") }) : null,
+        h("button", { class: "btn small", onclick: async () => { await call("done", f.id); toast(`${t("done")}: ${f.what}`); go("timeline"); }, text: t("done") }))))));
+  }
+  view.append(tlv);
 }
 
 // ── ledger ───────────────────────────────────────────────────────────────
@@ -441,12 +490,15 @@ function setListening(state, mode, title, startedAt) {
     tick(); liveTimer = setInterval(tick, 1000);
   }
 }
+let recordWs = () => workspace;
 async function startMeeting(title) {
-  try { await call("startMeeting", { title: title || "Meeting" }); setListening("starting", "meeting", title || "Meeting"); } catch {}
+  try { await call("startMeeting", { title: title || "Meeting", workspace: recordWs() }); recordWs = () => workspace; setListening("starting", "meeting", title || "Meeting"); } catch {}
 }
 function askTitleAndRecord() {
-  const inp = h("input", { placeholder: "Walmart weekly sync", style: "width:100%" });
-  dialog(t("m.record"), [inp, h("p", { class: "muted small", text: "The microphone stays on until you press Stop. Teams/Zoom on headphones? The mic only hears you — import the meeting's transcript afterwards instead." })],
+  const inp = h("input", { placeholder: "Meeting name", style: "width:100%" });
+  const sel = h("select", {}, ...workspaces.map((w) => h("option", { value: w.id, selected: w.id === workspace, text: w.name })));
+  recordWs = () => sel.value;
+  dialog(t("m.record"), [inp, h("label", { class: "f" }, "Dashboard", sel), h("p", { class: "muted small", text: "The microphone stays on until you press Stop. Teams/Zoom on headphones? The mic only hears you — import the meeting's transcript afterwards instead." })],
     [{ label: t("cancel") }, { label: t("record"), primary: true, run: async () => startMeeting(inp.value.trim() || "Meeting") }]);
 }
 async function stopListening() {
@@ -500,10 +552,21 @@ F.onEvent(({ event, data }) => {
   else if (event === "error") toast(data.message);
 });
 
+let workspaces = [], workspace = null;
+function renderSwitch() {
+  const box = $("#wsSwitch");
+  box.replaceChildren(...workspaces.map((w) => h("button", { role: "radio", "aria-checked": String(w.id === workspace), onclick: async () => {
+    if (w.id === workspace) return;
+    const st = await call("setWorkspace", w.id); workspace = st.workspace; renderSwitch(); go(current);
+  }, text: w.name })));
+}
+const wsName = () => (workspaces.find((w) => w.id === workspace) || { name: "" }).name;
+
 function refresh(quiet) { if (quiet && !["home", "ledger"].includes(current)) return; go(current); }
 async function loadLanguage() {
   const st = await call("state");
   applyLabels();
+  workspaces = st.workspaces || []; workspace = st.workspace; renderSwitch();
   if (st.listening) setListening("live", st.listening.mode, st.listening.title, st.listening.startedAt);
 }
 loadLanguage().then(() => go("home"));

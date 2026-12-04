@@ -8,6 +8,22 @@ and files stay on your PC. Its screens are in English; it understands and writes
 npm run app          # or double-click "Friday App.bat"
 ```
 
+**Two dashboards.** A switch at the top flips between **Walmart Vriddhi** and
+**Initiatives**. Each has its own ledger, a *who owes what to whom* table (you ↔ each
+person, both ways, plus what's between others), its own timeline, meetings and mail.
+Items mentioning Walmart or Vriddhi land in Walmart Vriddhi; everything else goes to the
+dashboard that's open. Change names or keywords under `workspaces` in `data/profile.json`.
+
+**MoMs and trackers, read exactly.**
+- **Import MoM, tracker or transcript** takes:
+  - a written MoM with an *Action Items* table (S. No. / Action Item / Owner / Timeline). It is read as written, with no AI.
+  - the team's Excel MoM tracker (one tab per team; Theme / Description / Owner / Assigned On / Timeline / Remarks / Status). Re-importing updates timelines and status instead of duplicating.
+  - Teams/Zoom transcripts, which go through the AI.
+- Timelines are kept as people write them: *Immediate*, *Ongoing*, *Done*, *08-Dec-26*, *14–15 December 2026*, *By 31 March 2027*. Each also gets a real date where there is one, so lateness works.
+- "Parul & Manish" makes the item yours, shared with Parul. "Share … with Deepa" means it's owed to Deepa.
+- The same task appearing in both the MoM and the tracker shows once.
+- The **Timeline** screen lists everything open in date order (late, today and immediate, next 7 days, next 31 days, later, ongoing), with who → whom on every item.
+
 **The app.** A window with a button for every skill:
 - **Today** shows a two-sided ledger, *You owe* and *Owed to you*, with today's meetings,
   mail waiting on your reply, and one-click shortcuts.

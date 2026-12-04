@@ -124,4 +124,63 @@ function findDue(text, opts = {}) {
   return null;
 }
 
-module.exports = { parseDue, findDue, iso, fromIso, addDays, weekdayIndex };
+// ---- timelines as people write them in MoMs and trackers ------------------
+// parseTimeline("08-Dec-26") -> { label:"08-Dec-26", kind:"date", due:"2026-12-08" }
+// kinds: date · range (due = first day, end = last day) · immediate (due = today)
+//        · ongoing (no date) · done (already finished) · text (kept as written)
+// Also: "31-Jan-27", "25/Nov /2026", "7 December 2026", "By 31 March 2027",
+// "14–15 December 2026", "Immediate / Ongoing", "On-Going", Excel date numbers.
+const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
+const monthNo = (w) => MON[String(w || "").toLowerCase().slice(0, 4)] || MON[String(w || "").toLowerCase().slice(0, 3)] || 0;
+const year4 = (y) => (y == null ? null : +y < 100 ? 2000 + +y : +y);
+
+function excelSerial(n) {
+  const d = new Date(Date.UTC(1899, 11, 30) + Math.round(n) * 86400000);
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+}
+
+function parseTimeline(text, opts = {}) {
+  if (text == null || String(text).trim() === "") return { label: null, kind: "none", due: null };
+  if (typeof text === "number" || /^\d{5}(\.\d+)?$/.test(String(text).trim())) {
+    const n = Number(text);
+    if (n > 20000 && n < 80000) { const due = excelSerial(n); return { label: fmtLabel(due), kind: "date", due }; }
+  }
+  const label = String(text).replace(/\s+/g, " ").trim().replace(/[\s-]+$/, "");
+  const today = opts.today || iso(new Date());
+  let s = label.toLowerCase().replace(/[–—]/g, "-").replace(/\s*\/\s*/g, "/").replace(/^(by|before|till|until|latest by|on or before|due|deadline:?)\s+/, "").trim();
+  if (/^(done|completed?|closed|finished|shared|sent)\b/.test(s)) return { label, kind: "done", due: null };
+  if (/^(immediate(ly)?|asap|urgent|right away|at the earliest|turant|abhi)\b/.test(s)) return { label, kind: "immediate", due: today };
+  if (/^(on-?going|continuous|continuing|regular|weekly|monthly|in progress|wip)\b/.test(s)) return { label, kind: "ongoing", due: null };
+  // ranges: 14-15 december 2026 · 14-15 dec · 30 jan - 2 feb 2027
+  let m = s.match(/^(\d{1,2})(?:st|nd|rd|th)?\s*-\s*(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]+)\.?,?\s*(\d{2,4})?$/);
+  if (m && monthNo(m[3])) {
+    const y = year4(m[4]); const start = y ? real(y, monthNo(m[3]), +m[1]) : null;
+    const due = start ? iso(start) : parseDue(`${m[1]} ${m[3]}`, { today });
+    const end = due ? iso(new Date(fromIso(due).getFullYear(), monthNo(m[3]) - 1, +m[2])) : null;
+    return { label, kind: "range", due, end };
+  }
+  m = s.match(/^(\d{1,2})\s+([a-z]+)\s*-\s*(\d{1,2})\s+([a-z]+),?\s*(\d{2,4})?$/);
+  if (m && monthNo(m[2]) && monthNo(m[4])) {
+    const y = year4(m[5]) || fromIso(today).getFullYear();
+    const a = real(y, monthNo(m[2]), +m[1]), b = real(y + (monthNo(m[4]) < monthNo(m[2]) ? 1 : 0), monthNo(m[4]), +m[3]);
+    return { label, kind: "range", due: a ? iso(a) : null, end: b ? iso(b) : null };
+  }
+  // 08-dec-26 · 31-jan-27 · 25/nov/2026 · 7 december 2026 · 7th dec, 2026
+  m = s.match(/^(\d{1,2})(?:st|nd|rd|th)?[\s\/.-]*(?:of\s+)?([a-z]{3,9})\.?[\s\/.,-]*(\d{2,4})?$/);
+  if (m && monthNo(m[2])) {
+    const y = year4(m[3]);
+    if (y) { const d = real(y, monthNo(m[2]), +m[1]); if (d) return { label, kind: "date", due: iso(d) }; }
+    const d = parseDue(`${m[1]} ${m[2]}`, { today });
+    if (d) return { label, kind: "date", due: d };
+  }
+  const d = parseDue(s, { today, order: opts.order });
+  if (d) return { label, kind: "date", due: d };
+  // "Immediate / Ongoing" style mixes that start with something else
+  if (/immediate|asap/.test(s)) return { label, kind: "immediate", due: today };
+  if (/on-?going/.test(s)) return { label, kind: "ongoing", due: null };
+  return { label, kind: "text", due: null };
+}
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function fmtLabel(isoDate) { const d = fromIso(isoDate); return `${d.getDate()} ${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}`; }
+
+module.exports = { parseDue, findDue, parseTimeline, iso, fromIso, addDays, weekdayIndex };

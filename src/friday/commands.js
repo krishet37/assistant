@@ -16,6 +16,7 @@ const mailInsights = require("../work/mailInsights");
 const profile = require("./profile");
 const language = require("./language");
 const { outDir } = require("./paths");
+const ws = require("./workspaces");
 
 const unquote = (s) => String(s || "").trim().replace(/^["']|["']$/g, "");
 const short = (id) => String(id).slice(-6);
@@ -48,6 +49,28 @@ async function handle(message, cap, ctx, io) {
     const v = { english: "en", en: "en", hindi: "hi", hi: "hi", hinglish: "hinglish", auto: "auto" }[m[1]];
     profile.save({ language: v === "auto" ? null : v });
     say({ en: "OK — I'll answer in English.", hi: "ठीक है — अब मैं हिंदी में जवाब दूँगा।", hinglish: "Theek hai — ab main Hinglish mein reply karunga.", auto: "OK — I'll answer in whatever language you write in." }[v]);
+    return true;
+  }
+
+  // ── dashboards (workspaces) ─────────────────────────────────────────────
+  if ((m = message.match(/^(?:workspace|dashboard|switch to|open)\s+(walmart.*|vriddhi.*|initiatives?|.+ workspace)$/i))) {
+    const w = ws.find(m[1].replace(/\s+workspace$/i, "").replace(/^vriddhi$/i, "walmart"));
+    if (!w) { meta(`dashboards: ${ws.list().map((x) => x.name).join(", ")}`); return true; }
+    ws.setCurrent(w.id);
+    say(`switched to ${w.name}.`);
+    showFollowUps(io);
+    return true;
+  }
+  if (/^(workspaces|dashboards)$/.test(low)) {
+    say("Dashboards:\n" + ws.list().map((w) => `  ${w.id === ws.current() ? "▸" : " "} ${w.name}`).join("\n"));
+    return true;
+  }
+  if (/^(who owes (what|whom)|who owes what to whom|people owes)\??$/.test(low)) {
+    const r = records.whoOwesWhom({ workspace: ws.current() });
+    const me = profile.me().name || "You";
+    if (!r.people.length && !r.between.length) { say(`nothing open in ${ws.name(ws.current())}.`); return true; }
+    say(`${ws.name(ws.current())} — who owes what to whom:\n` + r.people.map((p) => `  ${p.name}\n${p.iOwe.map((f) => `     ${me} → ${p.name}: ${f.what}${due(f)}`).join("\n")}${p.iOwe.length && p.theyOwe.length ? "\n" : ""}${p.theyOwe.map((f) => `     ${p.name} → ${me}: ${f.what}${due(f)}`).join("\n")}`).join("\n") +
+      (r.between.length ? "\n  Between others:\n" + r.between.map((b) => `     ${b.from} → ${b.to}: ${b.what}`).join("\n") : ""));
     return true;
   }
 
@@ -109,7 +132,7 @@ async function handle(message, cap, ctx, io) {
   if (/^(owed to me|who owes me( what)?\??|waiting on( others)?|what am i waiting (on|for)\??)$/.test(low)) { showList(io, "theirs", "Owed to you"); return true; }
   if ((m = message.match(/^(?:waiting on|waiting for)\s+(.+?)\s+(?:for|about|to send|re)\s+(.+?)(?:\s+(?:by|before|till|until)\s+(.+?))?(?:\s+tak)?$/i)) ||
       (m = message.match(/^(.+?)\s+owes me\s+(.+?)(?:\s+(?:by|before|till|until)\s+(.+))?$/i))) {
-    const r = records.addFollowUp({ direction: "theirs", who: m[1].trim(), what: m[2].trim(), due: m[3] || null });
+    const r = records.addFollowUp({ direction: "theirs", who: m[1].trim(), what: m[2].trim(), due: m[3] || null, workspace: ws.current() });
     if (r.error) { meta(r.error); return true; }
     say(`${r.duplicate ? "already tracking" : "tracking"}: ${r.followUp.who} owes you "${r.followUp.what}"${due(r.followUp)}. [id ${short(r.followUp.id)}]`);
     if (m[3] && !r.followUp.due) meta(`couldn't read "${m[3]}" as a date — kept it as text. Use e.g. "Friday", "12 Dec", "kal".`);
@@ -117,7 +140,7 @@ async function handle(message, cap, ctx, io) {
   }
   if ((m = message.match(/^(?:remind me to |i need to |i have to )?(?:follow[- ]?up with|follow[- ]?up|chase|ping|reply to|get back to)\s+(.+?)(?:\s+(?:about|on|re|regarding|for)\s+(.+?))?(?:\s+(?:by|before|till|until)\s+(.+?))?$/i)) && !isChaseId(low)) {
     const who = m[1].trim(), what = (m[2] || `follow up with ${who}`).trim();
-    const r = records.addFollowUp({ direction: "mine", who, what, due: m[3] || null, channel: "email" });
+    const r = records.addFollowUp({ direction: "mine", who, what, due: m[3] || null, channel: "email", workspace: ws.current() });
     if (r.error) { meta(r.error); return true; }
     say(`${r.duplicate ? "already on your list" : "tracked"}: you owe ${who} "${r.followUp.what}"${due(r.followUp)}. [id ${short(r.followUp.id)}]`);
     if (m[3] && !r.followUp.due) meta(`couldn't read "${m[3]}" as a date — kept it as text.`);
@@ -326,19 +349,20 @@ async function draftChaser(f, lang) {
 }
 
 function showFollowUps(io) {
-  const s = records.stats();
+  const s = records.stats({ workspace: ws.current() });
+  io.meta(`dashboard: ${ws.name(ws.current())}  (switch with "workspace initiatives" / "workspace walmart")`);
   if (!s.open) { io.say("nothing open — you're all caught up. 🎉"); return; }
   io.say(`You owe ${s.iOwe}${s.iOweOverdue ? ` (${s.iOweOverdue} overdue)` : ""} · owed to you ${s.owedToMe}${s.owedToMeOverdue ? ` (${s.owedToMeOverdue} overdue)` : ""}${s.unassigned ? ` · ${s.unassigned} with no owner` : ""}`);
   showList(io, "mine", "YOU OWE", true);
   showList(io, "theirs", "OWED TO YOU", true);
   showList(io, "unassigned", "NO OWNER YET", true);
-  const fyi = records.listFollowUps({ direction: "others" }).length;
+  const fyi = records.listFollowUps({ direction: "others", workspace: ws.current() }).length;
   if (fyi) io.meta(`(${fyi} item(s) between other people — FYI, not shown)`);
   io.meta("close one with  done <id>  ·  remind someone with  chase <id>");
 }
 
 function showList(io, direction, title, quietIfEmpty = false) {
-  const items = records.listFollowUps({ direction });
+  const items = records.listFollowUps({ direction, workspace: ws.current() });
   if (!items.length) { if (!quietIfEmpty) io.say(`${title}: nothing open.`); return; }
   const line = (f) => direction === "theirs"
     ? `  ⏳ ${f.who || "?"}: ${f.what}${due(f)}${f.daysOpen ? ` · ${f.daysOpen}d` : ""}   [id ${short(f.id)}]`
@@ -375,7 +399,7 @@ async function analyzeAndPresent(cap, ctx, io, text, { source, transcriptPath, t
   const parts = MC.splitTranscript(text, MC.chunkSize()).length;
   if (parts > 1) meta(`long meeting — reading it in ${parts} parts…`);
   const analysis = await MC.analyze(text, { onProgress: (p) => meta(`  part ${p.part}/${p.of}`) });
-  const saved = records.saveMeeting(analysis, { source, transcriptPath });
+  const saved = records.saveMeeting(analysis, { source, transcriptPath, workspace: ws.current() });
   if (transcriptId) transcripts.setMeta(transcriptId, { title: analysis.title, recordId: saved.record.id });
   say(MC.renderNotes(analysis));
   const events = MC.toCalendarEvents(analysis);

@@ -64,6 +64,29 @@ body.listening .btn.mic.on { background: var(--live); border-color: var(--live);
 body.listening .btn.mic.on .dot { border-color: #fff; background: #fff; animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .35; } }
 
+/* ── workspace switch ─────────────────────────────────────────────────── */
+.wsswitch { -webkit-app-region: no-drag; display: inline-flex; background: var(--sheet); border: 1px solid var(--rule); border-radius: 999px; padding: 3px; margin-right: 6px; }
+.wsswitch button { border: 0; background: none; border-radius: 999px; padding: 6px 14px; cursor: pointer; color: var(--ink-2); font: 600 13.5px var(--display); letter-spacing: .1px; }
+.wsswitch button[aria-checked="true"] { background: var(--ink); color: var(--sheet); }
+.wsswitch button:not([aria-checked="true"]):hover { color: var(--ink); }
+
+/* ── who owes what to whom ─────────────────────────────────────────────── */
+.owes { margin-top: 16px; }
+.owes table { width: 100%; border-collapse: collapse; }
+.owes th { text-align: left; font: 600 12.5px var(--text); color: var(--ink-2); padding: 0 10px 8px 0; border-bottom: 1px solid var(--rule); }
+.owes th.d { color: var(--dena-ink); } .owes th.l { color: var(--lena-ink); }
+.owes td { vertical-align: top; padding: 9px 10px 9px 0; border-bottom: 1px solid var(--rule); font-size: 13.5px; }
+.owes tr:last-child td { border-bottom: 0; }
+.owes td.p { font-weight: 600; width: 22%; }
+.owes ul { margin: 0; padding: 0; list-style: none; }
+.owes li + li { margin-top: 3px; }
+.owes .none { color: var(--ink-3); }
+.owes .due { color: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.owes .due.is-late { font-weight: 700; color: var(--ink); }
+.between { margin-top: 12px; font-size: 13px; color: var(--ink-2); }
+.between li { padding: 2px 0; }
+.between b { color: var(--ink); font-weight: 600; }
+
 /* ── live panel (only while the mic is on) ─────────────────────────────── */
 .livepanel { display: none; margin: 0 32px 12px; border: 1.5px solid var(--live); background: var(--live-soft); border-radius: var(--r-m); padding: 12px 16px; grid-template-columns: auto 1fr auto; gap: 16px; align-items: center; }
 body.listening .livepanel { display: grid; }
@@ -125,6 +148,29 @@ body.listening .livepanel { display: grid; }
 .tile .tt { font-weight: 600; }
 .tile .td { font-size: 12px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 ol.people { margin: 0; padding-left: 18px; } ol.people li { padding: 2px 0; } ol.people .num { float: right; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+
+/* ── timeline ──────────────────────────────────────────────────────────── */
+.tlv { max-width: 980px; }
+.tlh { font: 600 16px var(--display); margin: 22px 0 8px; display: flex; gap: 6px; align-items: baseline; }
+.tlh:first-child { margin-top: 4px; }
+.tlh .n { color: var(--ink-3); font-weight: 400; }
+.tlh.late { color: var(--dena-ink); }
+.tll { list-style: none; margin: 0; padding: 0; position: relative; }
+.tll::before { content: ""; position: absolute; left: 58px; top: 6px; bottom: 6px; width: 2px; background: var(--rule); }
+.tll li { display: grid; grid-template-columns: 48px 1fr 132px; gap: 0 26px; align-items: start; padding: 8px 0; position: relative; }
+.tll li::before { content: ""; position: absolute; left: 54px; top: 16px; width: 10px; height: 10px; border-radius: 50%; background: var(--sheet); border: 2px solid var(--ink-3); }
+.tll li.dir-mine::before { border-color: var(--dena); background: var(--dena); }
+.tll li.dir-theirs::before { border-color: var(--lena); background: var(--lena); }
+.tld { text-align: right; line-height: 1; padding-top: 6px; }
+.tld .d1 { display: block; font: 600 22px var(--display); font-variant-numeric: tabular-nums; }
+.tld .d2 { display: block; font-size: 12px; color: var(--ink-2); margin-top: 2px; }
+.tlb { background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-m); padding: 9px 13px; min-width: 0; }
+.tlw { font-size: 12.5px; color: var(--ink-2); margin-bottom: 2px; }
+.tlw b { color: var(--ink); font-weight: 600; }
+.tll .meta { font-size: 12.5px; color: var(--ink-2); display: flex; gap: 4px 12px; flex-wrap: wrap; margin-top: 3px; }
+.tll .acts { display: flex; gap: 4px; padding-top: 8px; justify-content: flex-start; }
+.when.is-now { font-weight: 700; color: var(--act); }
+.note { color: var(--ink-2); font-style: italic; }
 
 /* ── generic screens ───────────────────────────────────────────────────── */
 .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 18px; }

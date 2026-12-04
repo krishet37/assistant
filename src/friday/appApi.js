@@ -22,6 +22,7 @@ const mailInsights = require("../work/mailInsights");
 const profile = require("./profile");
 const language = require("./language");
 const llmClient = require("../llm/client");
+const ws = require("./workspaces");
 
 function createAppApi({ cap, emit = () => {}, approve = async () => false, listenImpl = require("../desktop/listen"), now = () => new Date() } = {}) {
   let live = null; // { mode, title, startedAt, handle, transcript }
@@ -36,12 +37,14 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
     lastMail.needsReply = ins.needsReply; lastMail.waitingOn = ins.waitingOn;
     return ins;
   };
-  const followUp = (f) => ({ id: f.id, short: f.id.slice(-6), direction: f.direction, kind: f.kind, what: f.what, who: f.who, due: f.due, dueText: f.dueText, when: f.when, daysOpen: f.daysOpen, source: f.source, sourceTitle: f.sourceTitle, sourceId: f.sourceId, status: f.status });
+  const followUp = (f) => ({ id: f.id, short: f.id.slice(-6), direction: f.direction, kind: f.kind, what: f.what, who: f.who, with: f.with || null, owner: f.owner || null, counterpart: f.counterpart || null,
+    due: f.due, dueText: f.dueText, timeline: f.timeline || f.dueText || null, timelineKind: f.timelineKind || (f.due ? "date" : null), when: f.when, daysOpen: f.daysOpen,
+    source: f.source, sourceTitle: f.sourceTitle, sourceId: f.sourceId, status: f.status, note: f.note || null, team: f.team || null });
 
-  async function analyzeAndSave(text, { title = "meeting", source, transcriptPath, transcriptId } = {}) {
+  async function analyzeAndSave(text, { title = "meeting", source, transcriptPath, transcriptId, workspace } = {}) {
     if (!configured()) throw new Error("set up the AI model first (Settings)");
     const analysis = await MC.analyze(text, { onProgress: (p) => emit("progress", { label: "Reading the meeting", ...p }) });
-    const saved = records.saveMeeting(analysis, { source, transcriptPath });
+    const saved = records.saveMeeting(analysis, { source, transcriptPath, workspace: workspace || ws.current() });
     if (transcriptId) transcripts.setMeta(transcriptId, { title: analysis.title, recordId: saved.record.id });
     let fresh = [];
     if (!saved.duplicate) {
@@ -60,19 +63,32 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
         me: { name: me.name, emails: me.emails, configured: me.configured },
         language: language.preference(), backend: llmClient.backend(), model: llmClient.describeBackend(),
         listening: live ? { mode: live.mode, title: live.title, startedAt: live.startedAt } : null,
+        workspaces: ws.list().map((w) => ({ id: w.id, name: w.name })), workspace: ws.current(),
         platform: process.platform,
       };
     },
 
+    setWorkspace(id) { ws.setCurrent(id); return api.state(); },
+
     home() {
-      const open = records.listFollowUps({ status: "open", now });
+      const W = ws.current();
+      const open = records.listFollowUps({ status: "open", now, workspace: W });
       const pick = (d) => open.filter((f) => f.direction === d).map(followUp);
       let mail = null;
       try { mail = mailNow(); } catch {}
+      const inWs = (m) => ws.classify(`${m.subject} ${m.from || ""} ${m.fromEmail || ""} ${m.who || ""} ${(m.whoEmails || []).join(" ")} ${m.preview || ""}`) === W;
+      if (mail) {
+        const nr = mail.needsReply.filter(inWs), wo = mail.waitingOn.filter(inWs);
+        mail = { ...mail, needsReply: nr, waitingOn: wo, calendar: { today: mail.calendar.today.filter((e) => ws.classify(`${e.subject} ${e.location || ""} ${e.required || ""}`) === W), upcoming: mail.calendar.upcoming.filter((e) => ws.classify(`${e.subject} ${e.required || ""}`) === W) } };
+      }
+      const owes = records.whoOwesWhom({ workspace: W, now });
       const h = now().getHours();
       return {
         greeting: h < 12 ? "morning" : h < 17 ? "afternoon" : "evening",
-        stats: records.stats({ now }),
+        workspace: { id: W, name: ws.name(W) },
+        stats: records.stats({ now, workspace: W }),
+        people: owes.people.map((p) => ({ name: p.name, iOwe: p.iOwe.map(followUp), theyOwe: p.theyOwe.map(followUp) })),
+        between: owes.between,
         dena: pick("mine"), lena: pick("theirs"), unassigned: pick("unassigned"),
         mail: mail && {
           syncedAt: mail.syncedAt,
@@ -80,7 +96,7 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
           waitingOn: mail.waitingOn.slice(0, 6).map((m, i) => ({ ...m, n: i + 1 })), waitingTotal: mail.waitingOn.length,
           calendar: mail.calendar, stats: { received: mail.stats.received, sent: mail.stats.sent, unread: mail.stats.unread, medianReplyHours: mail.stats.medianReplyHours, perDay: mail.stats.perDay, topFrom: mail.stats.topFrom.slice(0, 4), topTo: mail.stats.topTo.slice(0, 4) },
         },
-        meetings: records.listRecords().filter((r) => r.kind === "meeting").slice(0, 4).map((r) => ({ id: r.id, title: r.title, date: r.date, summary: r.summary })),
+        meetings: records.listRecords({ workspace: W }).filter((r) => r.kind === "meeting").slice(0, 4).map((r) => ({ id: r.id, title: r.title, date: r.date, summary: r.summary })),
         habits: habits.pending().map((x) => ({ id: x.id, text: habits.describe(x) })),
         interrupted: transcripts.unfinished().map((t) => ({ id: t.id, title: t.title, startedAt: t.startedAt })),
       };
@@ -88,11 +104,11 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
 
     // ── ledger (follow-ups both ways) ────────────────────────────────────
     ledger({ status = "open" } = {}) {
-      const all = records.listFollowUps({ status, now }).map(followUp);
-      return { dena: all.filter((f) => f.direction === "mine"), lena: all.filter((f) => f.direction === "theirs"), unassigned: all.filter((f) => f.direction === "unassigned"), others: all.filter((f) => f.direction === "others"), stats: records.stats({ now }) };
+      const all = records.listFollowUps({ status, now, workspace: ws.current() }).map(followUp);
+      return { dena: all.filter((f) => f.direction === "mine"), lena: all.filter((f) => f.direction === "theirs"), unassigned: all.filter((f) => f.direction === "unassigned"), others: all.filter((f) => f.direction === "others"), stats: records.stats({ now, workspace: ws.current() }) };
     },
-    addItem({ direction = "mine", who, what, due } = {}) {
-      const r = records.addFollowUp({ direction, who: who || null, what, due: due || null });
+    addItem({ direction = "mine", who, what, due, workspace } = {}) {
+      const r = records.addFollowUp({ direction, who: who || null, what, due: due || null, workspace: workspace || ws.current() });
       if (r.error) throw new Error(r.error);
       return { item: followUp({ ...r.followUp, when: null }), duplicate: !!r.duplicate, dateNotUnderstood: !!(due && !r.followUp.due) };
     },
@@ -119,7 +135,7 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
     // ── meetings ─────────────────────────────────────────────────────────
     meetings() {
       return {
-        meetings: records.listRecords().filter((r) => r.kind === "meeting").map((r) => ({ id: r.id, title: r.title, date: r.date, summary: r.summary, language: r.language, source: r.source })),
+        meetings: records.listRecords({ workspace: ws.current() }).filter((r) => r.kind === "meeting").map((r) => ({ id: r.id, title: r.title, date: r.date, summary: r.summary, language: r.language, source: r.source })),
         recordings: transcripts.list({ limit: 50 }).map((t) => ({ id: t.id, title: t.title, status: t.status, startedAt: t.startedAt, recordId: t.recordId || null })),
       };
     },
@@ -134,16 +150,48 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
         habitOffers: habits.forMeeting(r.title).map((h) => ({ id: h.id, label: h.label })),
       };
     },
-    async analyzeText({ text, title = "pasted transcript" } = {}) {
+    async analyzeText({ text, title = "pasted transcript", workspace } = {}) {
       if (!text || text.trim().length < 20) throw new Error("paste a longer transcript");
       const t = transcripts.saveCopy(text, { title, source: "pasted" });
-      return analyzeAndSave(text, { source: "pasted transcript", transcriptPath: t.file, transcriptId: t.id });
+      return analyzeAndSave(text, { source: "pasted transcript", transcriptPath: t.file, transcriptId: t.id, workspace });
     },
-    async importTranscript(file) {
+    // One import for everything: a tracker spreadsheet, a written MoM, or a transcript.
+    async importFile(file, { workspace } = {}) {
+      if (/\.(xlsx|xlsm)$/i.test(file)) {
+        const r = require("../work/trackerImport").importFile(file, { workspace: workspace || ws.current() });
+        emit("meeting", {});
+        return { kind: "tracker", added: r.added, updated: r.updated, unchanged: r.unchanged, sheets: r.sheets };
+      }
+      return { kind: "meeting", ...(await api.importTranscript(file, { workspace })) };
+    },
+    // Everything open in this dashboard, in time order, with who → whom.
+    timeline() {
+      const W = ws.current(), me = profile.me().name || "You";
+      const today = new Date(now().getFullYear(), now().getMonth(), now().getDate());
+      const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      const t0 = iso(today), wk = iso(new Date(today.getTime() + 7 * 864e5)), mo = iso(new Date(today.getTime() + 31 * 864e5));
+      const groups = { late: [], today: [], week: [], month: [], later: [], ongoing: [], none: [] };
+      for (const f of records.listFollowUps({ status: "open", workspace: W, now }).map(followUp)) {
+        const from = f.direction === "mine" ? (f.with ? `${me} & ${f.with}` : me) : f.direction === "unassigned" ? "No owner" : f.owner && f.owner !== "me" ? f.owner : f.who || "?";
+        const to = f.direction === "mine" ? (f.who || f.counterpart || "") : f.direction === "theirs" ? me : f.counterpart || "";
+        const row = { ...f, from, to };
+        const k = f.timelineKind;
+        if (k === "ongoing") groups.ongoing.push(row);
+        else if (!f.due) groups.none.push(row);
+        else if (f.due < t0) groups.late.push(row);
+        else if (f.due === t0 || k === "immediate") groups.today.push(row);
+        else if (f.due <= wk) groups.week.push(row);
+        else if (f.due <= mo) groups.month.push(row);
+        else groups.later.push(row);
+      }
+      for (const g of Object.values(groups)) g.sort((a, b) => String(a.due || "").localeCompare(String(b.due || "")));
+      return { workspace: ws.name(W), groups };
+    },
+    async importTranscript(file, { workspace } = {}) {
       const text = transcripts.readTranscriptFile(file);
       if (!text || text.trim().length < 20) throw new Error("that file has no transcript text");
       const t = transcripts.saveCopy(text, { title: path.basename(file, path.extname(file)), source: `file ${path.basename(file)}` });
-      return analyzeAndSave(text, { source: `file ${path.basename(file)}`, transcriptPath: t.file, transcriptId: t.id });
+      return analyzeAndSave(text, { source: `file ${path.basename(file)}`, transcriptPath: t.file, transcriptId: t.id, workspace });
     },
     async analyzeRecording(id) {
       const text = transcripts.read(id);
@@ -175,10 +223,10 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
     },
 
     // ── the microphone: only between your click and stop ───────────────
-    startMeeting({ title = "Meeting" } = {}) {
+    startMeeting({ title = "Meeting", workspace } = {}) {
       if (live) throw new Error(`already listening (${live.mode})`);
       const t = transcripts.start({ title, source: "mic" });
-      live = { mode: "meeting", title, startedAt: now().toISOString(), transcript: t };
+      live = { mode: "meeting", title, startedAt: now().toISOString(), transcript: t, workspace: workspace || ws.current() };
       emit("listen", { state: "starting", mode: "meeting", title, startedAt: live.startedAt });
       const maxMin = Number(process.env.FRIDAY_MAX_MEETING_MIN) || 180;
       live.timer = setTimeout(() => api.stopListening().catch(() => {}), maxMin * 60000);
@@ -201,7 +249,7 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
       cur.transcript.finish();
       if (text.trim().length < 20) return { stopped: true, analysed: false, reason: "didn't catch enough to work with", transcriptId: cur.transcript.id };
       if (!analyse || !configured()) return { stopped: true, analysed: false, transcriptId: cur.transcript.id };
-      const r = await analyzeAndSave(text, { title: cur.title, source: "live meeting (mic)", transcriptPath: cur.transcript.file, transcriptId: cur.transcript.id });
+      const r = await analyzeAndSave(text, { title: cur.title, source: "live meeting (mic)", transcriptPath: cur.transcript.file, transcriptId: cur.transcript.id, workspace: cur.workspace });
       return { stopped: true, analysed: true, ...r };
     },
     async speakCommand() {
@@ -223,7 +271,9 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
     mail() {
       const ins = mailNow();
       if (!ins) return null;
-      return { syncedAt: ins.syncedAt, needsReply: ins.needsReply, waitingOn: ins.waitingOn, calendar: ins.calendar, stats: ins.stats };
+      const W = ws.current();
+      const inWs = (m) => ws.classify(`${m.subject} ${m.from || ""} ${m.fromEmail || ""} ${m.who || ""} ${(m.whoEmails || []).join(" ")} ${m.preview || ""}`) === W;
+      return { syncedAt: ins.syncedAt, needsReply: ins.needsReply.filter(inWs), waitingOn: ins.waitingOn.filter(inWs), calendar: ins.calendar, stats: ins.stats };
     },
     async draftReply({ id, intent = "" } = {}) {
       const x = lastMail.needsReply.find((m) => m.id === id) || (mailNow() && lastMail.needsReply.find((m) => m.id === id));

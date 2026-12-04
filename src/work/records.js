@@ -17,6 +17,14 @@ const { parseDue } = require("./dates");
 
 const DIRECTIONS = ["mine", "theirs", "others", "unassigned"];
 
+// An item names its own workspace by keyword ("...for Walmart Vriddhi"); else it
+// belongs where its meeting is. Mixed meetings stay correctly split.
+function itemWs(text, fallbackWs) {
+  const ws = require("../friday/workspaces");
+  const hit = ws.list().find((w) => w.keywords.length && w.keywords.some((k) => String(text || "").toLowerCase().includes(k)));
+  return hit ? hit.id : fallbackWs;
+}
+
 function filePath() {
   return process.env.FRIDAY_RECORDS_FILE || dataPath("records", "followups.json");
 }
@@ -42,10 +50,10 @@ const todayIso = () => localDate();
 // A typed deadline ("Friday", "kal", "12 Dec") becomes a real date; the words
 // are kept as dueText so nothing is lost if they can't be parsed.
 function normalizeDue(due, today = todayIso()) {
-  if (due == null || String(due).trim() === "") return { due: null, dueText: null };
+  if (due == null || String(due).trim() === "") return { due: null, dueText: null, timeline: null, timelineKind: null };
   const s = String(due).trim();
-  const d = parseDue(s, { today });
-  return { due: d, dueText: d && /^\d{4}-\d{2}-\d{2}/.test(s) ? null : s };
+  const t = require("./dates").parseTimeline(s, { today });
+  return { due: t.due, dueText: t.due && /^\d{4}-\d{2}-\d{2}/.test(s) ? null : s, timeline: /^\d{4}-\d{2}-\d{2}$/.test(s) ? null : t.label, timelineKind: t.kind };
 }
 
 function fingerprint(analysis, date) {
@@ -56,26 +64,31 @@ function fingerprint(analysis, date) {
 
 // Save a meeting (from meetingCompanion.analyze) and open a follow-up per item.
 // Saving the SAME analysis twice is a no-op that returns the first save.
-function saveMeeting(analysis, { source = "", date = todayIso(), transcriptPath = null } = {}) {
+function saveMeeting(analysis, { source = "", date = todayIso(), transcriptPath = null, workspace = null } = {}) {
   const { toFollowUps } = require("./meetingCompanion");
+  const ws = require("../friday/workspaces");
+  const wsId = workspace || ws.classify(`${analysis.title || ""} ${analysis.summary || ""}`);
   const fp = fingerprint(analysis, date);
   return mutate((state) => {
     const dup = state.records.find((r) => r.kind === "meeting" && r.fingerprint === fp);
     if (dup) return { record: dup, opened: [], duplicate: true };
     const rec = {
       id: id("mtg"), kind: "meeting", title: analysis.title || "Meeting", date, summary: analysis.summary || "",
-      attendees: analysis.attendees || [], language: analysis.language || null, source, transcriptPath, fingerprint: fp,
+      attendees: analysis.attendees || [], language: analysis.language || null, source, transcriptPath, fingerprint: fp, workspace: wsId,
       analysis, createdAt: new Date().toISOString(),
     };
     state.records.push(rec);
     const opened = [];
     for (const it of toFollowUps(analysis)) {
+      const same = it.done ? null : findSame(state, it, itemWs(it.what, wsId));
+      if (same) { if (!same.due && it.due) { same.due = it.due; same.timeline = it.timeline; same.timelineKind = it.timelineKind; } same.alsoIn = [...new Set([...(same.alsoIn || []), rec.title])]; continue; }
       const fu = {
-        id: id("fu"), source: "meeting", sourceId: rec.id, sourceTitle: rec.title, kind: it.kind,
+        id: id("fu"), source: "meeting", sourceId: rec.id, sourceTitle: rec.title, kind: it.kind, workspace: itemWs(it.what, wsId),
         direction: DIRECTIONS.includes(it.direction) ? it.direction : "mine",
-        what: it.what, owner: it.owner || null, counterpart: it.counterpart || null, who: it.who || null,
-        due: it.due || null, dueText: null, channel: it.channel || null, status: "open",
-        createdAt: new Date().toISOString(), doneAt: null,
+        what: it.what, owner: it.owner || null, counterpart: it.counterpart || null, who: it.who || null, with: it.with || null,
+        due: it.due || null, dueText: null, timeline: it.timeline || null, timelineKind: it.timelineKind || (it.due ? "date" : null), note: it.status || null,
+        channel: it.channel || null, status: it.done ? "done" : "open",
+        createdAt: new Date().toISOString(), doneAt: it.done ? new Date().toISOString() : null,
       };
       state.followUps.push(fu);
       opened.push(fu);
@@ -87,20 +100,21 @@ function saveMeeting(analysis, { source = "", date = todayIso(), transcriptPath 
 // Add one follow-up by hand or from a mail, in either direction:
 //   addFollowUp({ direction:"mine",   who:"Priya", what:"send the deck", due:"Friday" })   you owe Priya
 //   addFollowUp({ direction:"theirs", who:"Rahul", what:"the invoice",   due:"12 Dec" })   Rahul owes you
-function addFollowUp({ direction = "mine", subject = "", who = null, what, due = null, channel = null, from = null, source = "manual", ref = null } = {}) {
+function addFollowUp({ direction = "mine", subject = "", who = null, what, due = null, channel = null, from = null, source = "manual", ref = null, workspace = null } = {}) {
   if (!what || !String(what).trim()) return { error: "a 'what' (the thing to follow up on) is required" };
   if (!DIRECTIONS.includes(direction)) direction = "mine";
-  const { due: d, dueText } = normalizeDue(due);
+  const { due: d, dueText, timeline, timelineKind } = normalizeDue(due);
+  const wsId = workspace || require("../friday/workspaces").classify(`${subject} ${what} ${who || ""}`);
   return mutate((state) => {
     // the same open item for the same person isn't added twice
     const same = state.followUps.find((f) => f.status === "open" && f.direction === direction && String(f.what).toLowerCase() === String(what).toLowerCase() && String(f.who || "").toLowerCase() === String(who || "").toLowerCase());
     if (same) return { record: state.records.find((r) => r.id === same.sourceId) || null, followUp: same, duplicate: true };
-    const rec = { id: id(source === "mail" ? "mail" : "note"), kind: source === "mail" ? "mail" : "note", title: subject || (what.length > 48 ? what.slice(0, 48) + "…" : what), date: todayIso(), from, ref, createdAt: new Date().toISOString() };
+    const rec = { id: id(source === "mail" ? "mail" : "note"), kind: source === "mail" ? "mail" : "note", title: subject || (what.length > 48 ? what.slice(0, 48) + "…" : what), date: todayIso(), from, ref, workspace: wsId, createdAt: new Date().toISOString() };
     state.records.push(rec);
     const fu = {
       id: id("fu"), source, sourceId: rec.id, sourceTitle: rec.title, kind: source === "mail" ? "mail" : direction === "theirs" ? "waiting" : "task",
       direction, what, owner: direction === "theirs" ? who : "me", counterpart: direction === "theirs" ? "me" : who, who,
-      due: d, dueText, channel, ref, status: "open", createdAt: new Date().toISOString(), doneAt: null,
+      due: d, dueText, timeline, timelineKind, channel, ref, workspace: wsId, status: timelineKind === "done" ? "done" : "open", createdAt: new Date().toISOString(), doneAt: null,
     };
     state.followUps.push(fu);
     return { record: rec, followUp: fu };
@@ -108,16 +122,17 @@ function addFollowUp({ direction = "mine", subject = "", who = null, what, due =
 }
 
 // Back-compat: a mail follow-up is something you owe (a reply/action).
-function addMailFollowUp({ subject = "", who = null, what, due = null, channel = "email", from = null, direction = "mine", ref = null } = {}) {
-  return addFollowUp({ direction, subject, who, what, due, channel, from, source: "mail", ref });
+function addMailFollowUp({ subject = "", who = null, what, due = null, channel = "email", from = null, direction = "mine", ref = null, workspace = null } = {}) {
+  return addFollowUp({ direction, subject, who, what, due, channel, from, source: "mail", ref, workspace });
 }
 
 // List follow-ups. Default: open ones, soonest due first, undated last. Each is
 // tagged overdue/today/soon/later/undated. Filter by `direction` ("mine" etc.).
-function listFollowUps({ status = "open", source = null, direction = null, now = () => new Date() } = {}) {
+// `workspace` limits it to one dashboard (items without a tag are sorted by keyword).
+function listFollowUps({ status = "open", source = null, direction = null, workspace = null, now = () => new Date() } = {}) {
   const today = localDate(now());
   const dirs = direction == null ? null : [].concat(direction);
-  const items = load().followUps.filter((f) => (status === "all" ? true : f.status === status) && (source ? f.source === source : true) && (dirs ? dirs.includes(f.direction) : true));
+  const items = load().followUps.filter((f) => (status === "all" ? true : f.status === status) && (source ? f.source === source : true) && (dirs ? dirs.includes(f.direction) : true) && (workspace ? wsOf(f) === workspace : true));
   const bucket = (due) => {
     if (!due) return "undated";
     const d = String(due).slice(0, 10);
@@ -134,6 +149,69 @@ function listFollowUps({ status = "open", source = null, direction = null, now =
       if (!a.due && !b.due) return a.createdAt < b.createdAt ? -1 : 1;
       return String(a.due).localeCompare(String(b.due));
     });
+}
+
+// The same task written two ways ("ALEAP MOU signing in Hyderabad on 7th Dec" in
+// the MoM, "ALEAP MOU signing in Hyderabad" in the tracker) is one item.
+const STOPW = new Set("the a an and or of to for with in on at by is be will from this that all share".split(" "));
+const tokens = (s) => new Set(String(s || "").toLowerCase().replace(/\d+(st|nd|rd|th)?/g, " ").match(/[\p{L}]{3,}/gu)?.filter((w) => !STOPW.has(w)) || []);
+function similar(a, b) {
+  const A = tokens(a), B = tokens(b);
+  if (!A.size || !B.size) return 0;
+  if (Math.min(A.size, B.size) < 2) return [...A].join() === [...B].join() ? 1 : 0; // one-word items only match exactly
+  let n = 0; for (const w of A) if (B.has(w)) n++;
+  return n / Math.min(A.size, B.size);
+}
+function findSame(state, it, wsId) {
+  return state.followUps.find((f) => f.status === "open" && f.direction === it.direction && (f.workspace || wsId) === wsId && similar(f.what, it.what) >= 0.75);
+}
+
+// Import / re-import tracker rows: new rows are added, known rows (same team +
+// theme + description) get their timeline, status and notes updated.
+function upsertTracker(items, { source = "tracker", workspace = null } = {}) {
+  const ws = require("../friday/workspaces");
+  return mutate((state) => {
+    let rec = state.records.find((r) => r.kind === "tracker" && r.title === source);
+    if (!rec) { rec = { id: id("trk"), kind: "tracker", title: source, date: todayIso(), workspace: workspace || null, createdAt: new Date().toISOString() }; state.records.push(rec); }
+    rec.updatedAt = new Date().toISOString();
+    let added = 0, updated = 0, unchanged = 0;
+    for (const it of items) {
+      const wsId = itemWs(`${it.team} ${it.theme} ${it.what}`, workspace || ws.classify(`${it.team} ${it.theme} ${it.what}`));
+      let ex = state.followUps.find((f) => f.trackerKey === it.key);
+      if (!ex) { const same = findSame(state, it, wsId); if (same) { same.trackerKey = it.key; same.alsoIn = [...new Set([...(same.alsoIn || []), it.team])]; ex = same; } }
+      const fields = { what: it.what, direction: it.direction, owner: it.owner, who: it.who, with: it.with, counterpart: it.counterpart, due: it.due || null, timeline: it.timeline || null, timelineKind: it.timelineKind || null, note: it.note, team: it.team, assigned: it.assigned || null };
+      if (ex) {
+        const before = JSON.stringify([ex.due, ex.timeline, ex.note, ex.status, ex.owner, ex.who]);
+        Object.assign(ex, fields);
+        if (it.done && ex.status !== "done") { ex.status = "done"; ex.doneAt = new Date().toISOString(); }
+        else if (!it.done && ex.status === "done" && ex.closedBy === "tracker") { ex.status = "open"; ex.doneAt = null; }
+        if (it.done) ex.closedBy = "tracker";
+        if (JSON.stringify([ex.due, ex.timeline, ex.note, ex.status, ex.owner, ex.who]) !== before) updated++; else unchanged++;
+        continue;
+      }
+      state.followUps.push({ id: id("fu"), source: "tracker", sourceId: rec.id, sourceTitle: it.team, kind: "action", workspace: wsId, trackerKey: it.key, ...fields,
+        status: it.done ? "done" : "open", closedBy: it.done ? "tracker" : null, createdAt: new Date().toISOString(), doneAt: it.done ? new Date().toISOString() : null });
+      added++;
+    }
+    return { added, updated, unchanged, record: rec };
+  });
+}
+
+// Who owes what to whom, per person, both ways (for the dashboard).
+//   people: [{ name, iOwe:[items], theyOwe:[items] }]  — you ↔ each person
+//   between: [{ from, to, what, due }]                — between other people
+function whoOwesWhom({ workspace = null, now = () => new Date() } = {}) {
+  const open = listFollowUps({ status: "open", workspace, now });
+  const map = new Map();
+  const get = (name) => { const k = String(name || "").trim().toLowerCase() || "(no name)"; if (!map.has(k)) map.set(k, { name: String(name || "").trim() || "Someone", iOwe: [], theyOwe: [] }); return map.get(k); };
+  const between = [];
+  for (const f of open) {
+    if (f.direction === "mine") get(f.who || f.counterpart || "No one named").iOwe.push(f);
+    else if (f.direction === "theirs") get(f.who || f.owner).theyOwe.push(f);
+    else if (f.direction === "others") between.push({ id: f.id, from: f.owner || f.who || "?", to: f.counterpart || "?", what: f.what, due: f.due, when: f.when });
+  }
+  const people = [...map.values()].sort((a, b) => (b.iOwe.length + b.theyOwe.length) - (a.iOwe.length + a.theyOwe.length) || a.name.localeCompare(b.name));
+  return { people, between };
 }
 
 // Match by full id or by the short id shown on screen; refuse if ambiguous.
@@ -165,15 +243,16 @@ function getFollowUp(idPart) {
   return r.error ? r : { followUp: r.fu };
 }
 
-function listRecords() {
-  return load().records.slice().sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+const wsOf = (x) => require("../friday/workspaces").of(x);
+function listRecords({ workspace = null } = {}) {
+  return load().records.filter((r) => (workspace ? wsOf(r) === workspace : true)).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
 }
 function getRecord(recId) { return load().records.find((r) => r.id === recId) || null; }
-function lastMeeting() { return listRecords().find((r) => r.kind === "meeting") || null; }
+function lastMeeting(opts) { return listRecords(opts).find((r) => r.kind === "meeting") || null; }
 
-function stats({ now = () => new Date() } = {}) {
-  const st = load();
-  const open = listFollowUps({ status: "open", now });
+function stats({ now = () => new Date(), workspace = null } = {}) {
+  const st = { records: listRecords({ workspace }) };
+  const open = listFollowUps({ status: "open", now, workspace });
   const of = (d) => open.filter((f) => f.direction === d);
   return {
     meetings: st.records.filter((r) => r.kind === "meeting").length,
@@ -187,4 +266,4 @@ function stats({ now = () => new Date() } = {}) {
   };
 }
 
-module.exports = { saveMeeting, addFollowUp, addMailFollowUp, listFollowUps, markDone, reopen, getFollowUp, listRecords, getRecord, lastMeeting, stats, filePath, normalizeDue, DIRECTIONS };
+module.exports = { similar, upsertTracker, whoOwesWhom, saveMeeting, addFollowUp, addMailFollowUp, listFollowUps, markDone, reopen, getFollowUp, listRecords, getRecord, lastMeeting, stats, filePath, normalizeDue, DIRECTIONS };

@@ -388,6 +388,71 @@ const TODAY = "2026-12-04"; // a Friday
     assert.ok(api.backups().some((b) => b.id === ap.backupId));
   });
 
+  await t("workspaces: Walmart Vriddhi and Initiatives keep separate ledgers; who owes what to whom both ways", async () => {
+    const ws = require("../src/friday/workspaces");
+    assert.deepStrictEqual(ws.list().map((w) => w.name), ["Walmart Vriddhi", "Initiatives"]);
+    assert.strictEqual(ws.classify("Vriddhi supplier onboarding"), "walmart-vriddhi");
+    assert.strictEqual(ws.classify("Q1 hiring plan"), "initiatives");
+    records.saveMeeting({ title: "Vriddhi cohort review", summary: "x", actionItems: [{ what: "Share MSME list", owner: "me", owedTo: "Anita" }, { what: "Send cohort deck", owner: "Anita", owedTo: "me" }, { what: "Brief the trainers", owner: "Anita", owedTo: "Ravi" }], notifications: [] }, { workspace: "walmart-vriddhi", date: "2026-12-01" });
+    records.saveMeeting({ title: "Hiring sync", summary: "y", actionItems: [{ what: "Approve JD", owner: "me", owedTo: "Sana" }], notifications: [] }, { workspace: "initiatives", date: "2026-12-01" });
+    const w = records.whoOwesWhom({ workspace: "walmart-vriddhi" });
+    const anita = w.people.find((p) => p.name === "Anita");
+    assert.deepStrictEqual(anita.iOwe.map((f) => f.what), ["Share MSME list"]);
+    assert.deepStrictEqual(anita.theyOwe.map((f) => f.what), ["Send cohort deck"]);
+    assert.ok(w.between.some((b) => `${b.from}>${b.to}:${b.what}` === "Anita>Ravi:Brief the trainers"));
+    assert.ok(!w.people.some((p) => p.name === "Sana"), "Initiatives items stay out of Walmart Vriddhi");
+    assert.ok(records.whoOwesWhom({ workspace: "initiatives" }).people.some((p) => p.name === "Sana"));
+    const api = require("../src/friday/appApi").createAppApi({ cap: {} });
+    api.setWorkspace("walmart-vriddhi");
+    let home = api.home();
+    assert.strictEqual(home.workspace.name, "Walmart Vriddhi");
+    assert.ok(home.people.some((p) => p.name === "Anita") && !home.people.some((p) => p.name === "Sana"));
+    api.addItem({ direction: "theirs", who: "Ravi", what: "trainer roster" });
+    api.setWorkspace("initiatives");
+    home = api.home();
+    assert.ok(home.people.some((p) => p.name === "Sana") && !home.people.some((p) => p.name === "Ravi"));
+  });
+
+  await t("mom: action table read exactly — owners, shared owners, 'share with X', every timeline form", async () => {
+    const P = require("../src/work/momParse");
+    const mom = ["Below is the MoM of the weekly review with partners. Please flag changes.", "", "Key Discussion Points", "", "Budget Review", "", "The budget was reviewed and approved for Q4.", "", "Events Hub", "", "Kiran", "", "Action Items", "", "S. No.", "", "Action Item", "", "Owner", "", "Timeline", "",
+      "1", "", "Share the budget note with Deepa.", "", "Manish", "", "Immediate", "",
+      "2", "", "Book the venue for the review", "", "Nisha", "", "08-Dec-26", "",
+      "3", "", "Partner MOU signing in Pune", "", "Asha & Manish", "", "7 December 2026", "",
+      "4", "", "Run the city visits", "", "Kiran", "", "14–15 December 2026", "",
+      "5", "", "Send the contract", "", "Sameer", "", "Done", "",
+      "6", "", "Mentor quality", "", "Ravi", "", "Ongoing"].join("\n");
+    const a = P.parse(mom, { today: TODAY });
+    assert.strictEqual(a.title, "Weekly review with partners");
+    assert.deepStrictEqual(a.discussed.map((d) => d.topic), ["Budget Review", "Events Hub"]);
+    assert.deepStrictEqual(a.actionItems.map((x) => [x.owner, x.timelineKind, x.due || null]), [["Manish", "immediate", TODAY], ["Nisha", "date", "2026-12-08"], ["Asha & Manish", "date", "2026-12-07"], ["Kiran", "range", "2026-12-14"], ["Sameer", "done", null], ["Ravi", "ongoing", null]]);
+    assert.strictEqual(a.actionItems[0].owedTo, "Deepa");
+    process.env.FRIDAY_ME_NAME = "Manish";
+    const fus = MC.toFollowUps(a);
+    assert.strictEqual(fus[0].direction, "mine"); assert.strictEqual(fus[0].who, "Deepa");
+    assert.strictEqual(fus[2].direction, "mine"); assert.strictEqual(fus[2].with, "Asha");
+    assert.strictEqual(fus[1].direction, "theirs"); assert.ok(fus[4].done);
+    const viaAnalyze = await MC.analyze(mom, { llm: { structured: async () => { throw new Error("no model needed"); } }, today: TODAY });
+    assert.strictEqual(viaAnalyze.actionItems.length, 6);
+    process.env.FRIDAY_ME_NAME = "Krish";
+  });
+  await t("tracker: sheets with header anywhere, merged themes, re-import updates instead of duplicating", async () => {
+    const T = require("../src/work/trackerImport");
+    const fake = { sheetNames: ["Comms", "Notes"], sheets: { Comms: [["Weekly tracker"], ["Theme", "Description", "Owner", "Assigned On", "Timeline", "Remarks/ Next Steps", "Current Status"], ["Seller Stories", "Seller videos", "Satrajit", 46351, 46418, "Music licence pending", "1 video shared"], ["", "Seller profiles", "Satrajit", "", "On-Going", "", ""], ["Events", "Book the hall", "Krish", "", "Immediate", "", ""]], Notes: [["x", "y"]] } };
+    const xr = require("../src/work/xlsxRead"); const orig = xr.readWorkbook; xr.readWorkbook = () => fake;
+    try {
+      const rows = T.parse("x.xlsx");
+      assert.strictEqual(rows.length, 3); assert.strictEqual(rows[1].theme, "Seller Stories");
+      const items = T.toItems(rows, { today: TODAY });
+      assert.strictEqual(items[0].due, "2027-01-31"); assert.strictEqual(items[1].timelineKind, "ongoing"); assert.strictEqual(items[2].direction, "mine");
+      const a = records.upsertTracker(items, { source: "t.xlsx", workspace: "initiatives" });
+      fake.sheets.Comms[2][6] = "Done";
+      const b = records.upsertTracker(T.toItems(T.parse("x.xlsx"), { today: TODAY }), { source: "t.xlsx", workspace: "initiatives" });
+      assert.strictEqual(a.added, 3); assert.strictEqual(b.added, 0); assert.strictEqual(b.updated, 1);
+      assert.ok(records.listFollowUps({ status: "done" }).some((f) => f.what === "Seller Stories: Seller videos"));
+    } finally { xr.readWorkbook = orig; }
+  });
+
   // ── UI server is local-only ──────────────────────────────────────────────
   await t("ui: server answers 127.0.0.1 only and serves the dashboard", async () => {
     const srv = require("../ui/server").createServer();
