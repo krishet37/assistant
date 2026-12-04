@@ -11,6 +11,8 @@
 // and every write takes a lock so two Friday windows can't overwrite each other.
 // Override the path with FRIDAY_RECORDS_FILE (tests do).
 
+const fs = require("fs");
+const path = require("path");
 const crypto = require("crypto");
 const { dataPath, readJson, writeJson, withLock } = require("../friday/paths");
 const { parseDue } = require("./dates");
@@ -32,7 +34,7 @@ function filePath() {
 function load() {
   const j = readJson(filePath(), {});
   const followUps = (Array.isArray(j.followUps) ? j.followUps : []).map((f) => ({ direction: "mine", ...f })); // old items: yours
-  return { records: Array.isArray(j.records) ? j.records : [], followUps };
+  return { records: Array.isArray(j.records) ? j.records : [], followUps, trash: Array.isArray(j.trash) ? j.trash : [] };
 }
 function save(state) { writeJson(filePath(), state); }
 function mutate(fn) { return withLock(filePath(), () => { const st = load(); const out = fn(st); save(st); return out; }); }
@@ -64,26 +66,27 @@ function fingerprint(analysis, date) {
 
 // Save a meeting (from meetingCompanion.analyze) and open a follow-up per item.
 // Saving the SAME analysis twice is a no-op that returns the first save.
-function saveMeeting(analysis, { source = "", date = todayIso(), transcriptPath = null, workspace = null } = {}) {
+function saveMeeting(analysis, { source = "", date = todayIso(), transcriptPath = null, workspace = null, title = null, lockWorkspace = false } = {}) {
   const { toFollowUps } = require("./meetingCompanion");
   const ws = require("../friday/workspaces");
   const wsId = workspace || ws.classify(`${analysis.title || ""} ${analysis.summary || ""}`);
-  const fp = fingerprint(analysis, date);
+  const fp = fingerprint({ ...analysis, title: title || analysis.title }, date);
   return mutate((state) => {
     const dup = state.records.find((r) => r.kind === "meeting" && r.fingerprint === fp);
     if (dup) return { record: dup, opened: [], duplicate: true };
     const rec = {
-      id: id("mtg"), kind: "meeting", title: analysis.title || "Meeting", date, summary: analysis.summary || "",
+      id: id("mtg"), kind: "meeting", title: title || analysis.title || "Meeting", date, summary: analysis.summary || "",
       attendees: analysis.attendees || [], language: analysis.language || null, source, transcriptPath, fingerprint: fp, workspace: wsId,
       analysis, createdAt: new Date().toISOString(),
     };
     state.records.push(rec);
     const opened = [];
     for (const it of toFollowUps(analysis)) {
-      const same = it.done ? null : findSame(state, it, itemWs(it.what, wsId), rec.id);
+      const itWs = lockWorkspace ? wsId : itemWs(it.what, wsId);
+      const same = it.done ? null : findSame(state, it, itWs, rec.id);
       if (same) { if (!same.due && it.due) { same.due = it.due; same.timeline = it.timeline; same.timelineKind = it.timelineKind; } same.alsoIn = [...new Set([...(same.alsoIn || []), rec.title])]; continue; }
       const fu = {
-        id: id("fu"), source: "meeting", sourceId: rec.id, sourceTitle: rec.title, kind: it.kind, workspace: itemWs(it.what, wsId),
+        id: id("fu"), source: "meeting", sourceId: rec.id, sourceTitle: rec.title, kind: it.kind, workspace: itWs,
         direction: DIRECTIONS.includes(it.direction) ? it.direction : "mine",
         what: it.what, owner: it.owner || null, counterpart: it.counterpart || null, who: it.who || null, with: it.with || null,
         due: it.due || null, dueEnd: it.dueEnd || null, dueText: null, timeline: it.timeline || null, timelineKind: it.timelineKind || (it.due ? "date" : null), note: it.status || null,
@@ -280,4 +283,88 @@ function stats({ now = () => new Date(), workspace = null } = {}) {
   };
 }
 
-module.exports = { similar, upsertTracker, whoOwesWhom, saveMeeting, addFollowUp, addMailFollowUp, listFollowUps, markDone, reopen, getFollowUp, listRecords, getRecord, lastMeeting, stats, filePath, normalizeDue, DIRECTIONS };
+// Fix one item by hand: who owes it (direction), the other person, the task, the date.
+function editFollowUp(idPart, { direction, who, what, due } = {}) {
+  return mutate((state) => {
+    const r = find(state, idPart);
+    if (r.error) return { error: r.error };
+    const f = r.fu;
+    if (direction != null) {
+      if (!DIRECTIONS.includes(direction)) return { error: `direction must be one of ${DIRECTIONS.join(", ")}` };
+      f.direction = direction;
+    }
+    if (who != null) { f.who = String(who).trim() || null; if (f.direction === "theirs") f.owner = f.who; else if (f.direction === "mine") f.counterpart = f.who; }
+    if (what != null && String(what).trim()) f.what = String(what).trim();
+    if (due !== undefined) Object.assign(f, (({ due: d, dueEnd, dueText, timeline, timelineKind }) => ({ due: d, dueEnd, dueText, timeline, timelineKind }))(normalizeDue(due)));
+    f.editedAt = new Date().toISOString();
+    return { ok: true, followUp: f };
+  });
+}
+
+function renameRecord(recId, title) {
+  return mutate((state) => {
+    const r = state.records.find((x) => x.id === recId);
+    if (!r) return { error: "no such meeting" };
+    r.title = title;
+    for (const f of state.followUps) if (f.sourceId === recId) f.sourceTitle = title;
+    return { ok: true };
+  });
+}
+
+// ── trash: a deleted meeting (and its items) can be restored for 7 days ──
+const TRASH_DAYS = () => Number(process.env.FRIDAY_TRASH_DAYS) || 7;
+function purgeOld(state, now = new Date()) {
+  const keep = [], gone = [];
+  for (const t of state.trash) (now - new Date(t.trashedAt) > TRASH_DAYS() * 86400000 ? gone : keep).push(t);
+  state.trash = keep;
+  for (const t of gone) removeTranscript(t.record);
+  return gone.length;
+}
+function removeTranscript(rec) {
+  // only ever inside Friday's own meetings folder
+  try {
+    const root = path.resolve(require("./transcripts").root());
+    const dir = rec && rec.transcriptPath ? path.dirname(path.resolve(rec.transcriptPath)) : null;
+    if (dir && dir.startsWith(root + path.sep)) fs.rmSync(dir, { recursive: true, force: true });
+  } catch {}
+}
+function trashRecord(recId, { now = new Date() } = {}) {
+  return mutate((state) => {
+    purgeOld(state, now);
+    const i = state.records.findIndex((r) => r.id === recId);
+    if (i < 0) return { error: "no such meeting" };
+    const [record] = state.records.splice(i, 1);
+    const items = state.followUps.filter((f) => f.sourceId === recId);
+    state.followUps = state.followUps.filter((f) => f.sourceId !== recId);
+    const until = new Date(now.getTime() + TRASH_DAYS() * 86400000).toISOString();
+    state.trash.push({ record, followUps: items, trashedAt: now.toISOString(), until });
+    return { ok: true, title: record.title, items: items.length, until };
+  });
+}
+function restoreRecord(recId) {
+  return mutate((state) => {
+    const i = state.trash.findIndex((t) => t.record.id === recId);
+    if (i < 0) return { error: "not in the trash (it may be more than 7 days old)" };
+    const [t] = state.trash.splice(i, 1);
+    state.records.push(t.record);
+    state.followUps.push(...t.followUps);
+    return { ok: true, title: t.record.title, items: t.followUps.length };
+  });
+}
+function deleteForever(recId) {
+  return mutate((state) => {
+    const i = state.trash.findIndex((t) => t.record.id === recId);
+    if (i < 0) return { error: "not in the trash" };
+    const [t] = state.trash.splice(i, 1);
+    removeTranscript(t.record);
+    return { ok: true };
+  });
+}
+function listTrash({ now = new Date() } = {}) {
+  const st = load();
+  if (st.trash.some((t) => now - new Date(t.trashedAt) > TRASH_DAYS() * 86400000)) mutate((s2) => purgeOld(s2, now));
+  return load().trash.map((t) => ({ id: t.record.id, title: t.record.title, date: t.record.date, kind: t.record.kind, items: t.followUps.length, trashedAt: t.trashedAt, until: t.until || new Date(new Date(t.trashedAt).getTime() + TRASH_DAYS() * 86400000).toISOString() }))
+    .sort((a, b) => (a.trashedAt < b.trashedAt ? 1 : -1));
+}
+
+module.exports = { editFollowUp, renameRecord, trashRecord, restoreRecord, deleteForever, listTrash, similar, upsertTracker, whoOwesWhom, saveMeeting, addFollowUp, addMailFollowUp, listFollowUps, markDone, reopen, getFollowUp, listRecords, getRecord, lastMeeting, stats, filePath, normalizeDue, DIRECTIONS };

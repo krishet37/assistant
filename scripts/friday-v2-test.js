@@ -589,6 +589,80 @@ const TODAY = "2026-12-04"; // a Friday
     assert.strictEqual(typeof W.cancelAll, "function");
   });
 
+  await t("Madhav's test: typed meeting name kept, self-introduction names the speaker, give/get land both ways", async () => {
+    const appApi = require("../src/friday/appApi");
+    const savedMe = process.env.FRIDAY_ME_NAME; process.env.FRIDAY_ME_NAME = "Manish";
+    let onText; const fake = { startContinuous(o) { onText = o.onText; setTimeout(() => o.onReady({ me: true }), 1); return { stop() {}, finish: async () => {}, done: new Promise(() => {}) }; } };
+    let sentPrompt = "";
+    llm._setFetch(async (_u, o) => { const b = JSON.parse(o.body); sentPrompt = b.messages.map((m) => m.content).join("\n"); return { ok: true, status: 200, text: async () => JSON.stringify({ message: { content: JSON.stringify({
+      title: "Meeting", summary: "Madhav will hand the Friday agent to Manish and get a certificate from him.",
+      actionItems: [{ what: "Give the Friday agent", owner: "Madhav", owedTo: "Manish" }, { what: "Certificate for the Friday agent", owner: "Manish", owedTo: "Madhav" }], notifications: [] }) } }) }; });
+    const api = appApi.createAppApi({ cap: {}, listenImpl: fake });
+    api.startMeeting({ title: "Friday handover", workspace: "initiatives" });
+    // the mic channel is labelled with the PC owner's name until someone introduces themselves
+    const CA = require("../src/desktop/callAudio");
+    assert.strictEqual(CA.selfIntro("Hi, myself Madhav and I will be giving this agent to Manish"), "Madhav");
+    onText("Hi, myself Madhav and I will be giving this agent to Manish and will get a certificate from him for the same", "Madhav", { channel: "me" });
+    const r = await api.stopListening();
+    assert.strictEqual(r.title, "Friday handover", "typed name kept, not the AI's 'Meeting'");
+    const m = api.meeting(r.recordId);
+    assert.strictEqual(m.title, "Friday handover");
+    assert.ok(/myself Madhav/.test(sentPrompt) && /introduces themselves/.test(sentPrompt) && /BOTH directions/.test(sentPrompt));
+    assert.deepStrictEqual(r.counts, { mine: 1, theirs: 1, others: 0, unassigned: 0 }, JSON.stringify(r));
+    const ws = require("../src/friday/workspaces");
+    ws.setCurrent("initiatives");
+    const home = api.home();
+    assert.ok(home.lena.some((f) => /agent/.test(f.what) && f.who === "Madhav"), "owed to Manish: the agent, from Madhav");
+    assert.ok(home.dena.some((f) => /Certificate/.test(f.what) && f.who === "Madhav"), "Manish owes Madhav the certificate");
+    // fix an item by hand
+    const it = home.dena.find((f) => /Certificate/.test(f.what));
+    const ed = api.editItem(it.id, { direction: "theirs", who: "Madhav", due: "11 Dec" });
+    assert.strictEqual(ed.direction, "theirs"); assert.ok(ed.due);
+    assert.ok(api.home().lena.some((f) => f.id === it.id));
+    api.renameMeeting(r.recordId, "Friday agent handover");
+    assert.strictEqual(api.meeting(r.recordId).title, "Friday agent handover");
+    if (savedMe == null) delete process.env.FRIDAY_ME_NAME; else process.env.FRIDAY_ME_NAME = savedMe;
+  });
+  await t("delete a meeting: Trash for 7 days with its items, restore brings everything back, then gone for good", async () => {
+    const records = require("../src/work/records");
+    const transcripts = require("../src/work/transcripts");
+    const api = require("../src/friday/appApi").createAppApi({ cap: {} });
+    const tr = transcripts.saveCopy("Priya: send the deck. Manish: ok.", { title: "Trash test" });
+    const saved = records.saveMeeting({ title: "Trash test", summary: "x", actionItems: [{ what: "send the trash-test deck", owner: "Manish", owedTo: "Priya" }] }, { workspace: "initiatives", transcriptPath: tr.file, title: "Trash test" });
+    const id = saved.record.id;
+    const before = records.listFollowUps({ status: "open" }).length;
+    const del = api.deleteMeeting(id);
+    assert.ok(del.ok && del.items === 1);
+    assert.ok(!records.getRecord(id) && records.listFollowUps({ status: "open" }).length === before - 1, "items leave the dashboards");
+    assert.throws(() => api.meeting(id));
+    assert.ok(api.trash().some((x) => x.id === id && x.items === 1));
+    assert.ok(fs.existsSync(tr.file), "transcript kept while in Trash");
+    const back = api.restoreMeeting(id);
+    assert.ok(back.ok && records.getRecord(id) && records.listFollowUps({ status: "open" }).length === before);
+    // after 7 days it's purged, transcript folder too
+    api.deleteMeeting(id);
+    const later = new Date(Date.now() + 8 * 86400000);
+    assert.ok(!records.listTrash({ now: later }).some((x) => x.id === id));
+    assert.ok(!fs.existsSync(tr.file), "transcript deleted with it");
+    assert.throws(() => api.restoreMeeting(id), /not in the trash/);
+    // delete forever
+    const s2 = records.saveMeeting({ title: "Gone", summary: "y", actionItems: [] }, { workspace: "initiatives", title: "Gone" });
+    api.deleteMeeting(s2.record.id); api.deleteMeetingForever(s2.record.id);
+    assert.ok(!api.trash().some((x) => x.id === s2.record.id));
+  });
+  await t("call audio: a self-introduction renames that channel; mic lines never count as questions for me", async () => {
+    const CA = require("../src/desktop/callAudio");
+    const lines = [];
+    const tx = CA.createCallTranscriber({ dir: path.join(TMP, "intro"), meName: "Manish", onText: (text, spk, x) => lines.push([spk, x.channel]), transcribe: async (f) => (f.includes("00001") ? "Hello everyone, myself Madhav." : f.includes("them") ? "This is Rahul from Walmart." : "So the plan is ready."), cancel: () => {} });
+    const loud = () => { const a = new Int16Array(16000); for (let i = 0; i < a.length; i++) a[i] = i % 40 < 20 ? 6000 : -6000; return a; };
+    tx.addChunk({ channel: "me", pcm: loud(), sampleRate: 16000, start: 1, end: 2 });
+    tx.addChunk({ channel: "me", pcm: loud(), sampleRate: 16000, start: 3, end: 4 });
+    tx.addChunk({ channel: "them", pcm: loud(), sampleRate: 16000, start: 5, end: 6 });
+    await tx.finish({ maxWaitMs: 3000 });
+    assert.deepStrictEqual(lines, [["Madhav", "me"], ["Madhav", "me"], ["Rahul", "them"]]);
+    for (const x of ["I am going to send it", "This is Friday, the agent", "I'm sure"]) assert.strictEqual(CA.selfIntro(x), null, x);
+  });
+
   try { fs.rmSync(TMP, { recursive: true, force: true }); } catch {}
   console.log(`\n${fail ? "" : "OK — "}${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);

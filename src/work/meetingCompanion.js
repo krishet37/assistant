@@ -131,6 +131,10 @@ function systemPrompt(today, lang) {
     "or tasks — omit a field you aren't sure of. For NOTIFICATIONS, capture anyone the meeting says must be " +
     "told/updated/looped in, what they should hear, and when. " +
     "For every action item, set owner (who must do it) and owedTo (who it is for) when the transcript makes them clear. " +
+    "Speaker labels come from the audio channel and can be wrong: if a speaker introduces themselves (\"myself Madhav\", \"I am Madhav\", \"main Madhav hoon\"), " +
+    "that IS their name — use it everywhere (summary, owners) instead of the label. \"I\"/\"main\" means the person speaking. " +
+    "Capture BOTH directions of an exchange as separate action items: \"I will give X to Manish and get Y from him\" -> " +
+    "{what: give X, owner: the speaker, owedTo: Manish} AND {what: Y, owner: Manish, owedTo: the speaker}. " +
     profile.describeForPrompt() + " " + language.UNDERSTAND + " " +
     `Today's date is ${today}. Resolve relative dates ("Friday", "Thursday the 4th", "next week", "EOD", "kal", "parso") to ` +
     "absolute dates in the correct year. Every 'due' and 'when' field must be a BARE ISO 8601 date " +

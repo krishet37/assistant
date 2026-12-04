@@ -27,7 +27,7 @@ const ws = require("./workspaces");
 // A line from the call that asks the user something: a question that names the
 // user or says "you". Used to flag it in the window (no model call).
 function questionForMe(line) {
-  if (!line || line.speaker === (profile.me().name || "Me")) return false;
+  if (!line || line.channel === "me" || line.speaker === (profile.me().name || "Me")) return false;
   const t = String(line.text || "");
   const asks = /\?\s*$|\b(can you|could you|will you|would you|what do you|do you|are you|did you|when can|kya aap|aap kab|tum kab|bata(o|iye|ye))\b/i.test(t);
   const name = (profile.me().name || "").split(" ")[0];
@@ -56,18 +56,23 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
     due: f.due, dueText: f.dueText, timeline: f.timeline || f.dueText || null, timelineKind: f.timelineKind || (f.due ? "date" : null), when: f.when, daysOpen: f.daysOpen,
     source: f.source, sourceTitle: f.sourceTitle, sourceId: f.sourceId, status: f.status, note: f.note || null, team: f.team || null });
 
-  async function analyzeAndSave(text, { title = "meeting", source, transcriptPath, transcriptId, workspace } = {}) {
+  // A name the user typed wins over the title the AI makes up.
+  const GENERIC_TITLE = /^\s*(meeting|pasted transcript|recording|untitled)?\s*$/i;
+  async function analyzeAndSave(text, { title = "", source, transcriptPath, transcriptId, workspace, lockWorkspace = false } = {}) {
     if (!configured()) throw new Error("set up the AI model first (Settings)");
     const analysis = await MC.analyze(text, { onProgress: (p) => emit("progress", { label: "Reading the meeting", ...p }) });
-    const saved = records.saveMeeting(analysis, { source, transcriptPath, workspace: workspace || ws.current() });
-    if (transcriptId) transcripts.setMeta(transcriptId, { title: analysis.title, recordId: saved.record.id });
+    const userTitle = GENERIC_TITLE.test(title || "") ? null : String(title).trim();
+    if (userTitle) analysis.title = userTitle;
+    const saved = records.saveMeeting(analysis, { source, transcriptPath, workspace: workspace || ws.current(), title: userTitle, lockWorkspace });
+    if (transcriptId) transcripts.setMeta(transcriptId, { title: saved.record.title, recordId: saved.record.id });
     let fresh = [];
     if (!saved.duplicate) {
       habits.recordMeeting({ id: saved.record.id, title: analysis.title, attendees: analysis.attendees });
       fresh = habits.refresh().fresh;
     }
     emit("meeting", { recordId: saved.record.id });
-    return { recordId: saved.record.id, duplicate: !!saved.duplicate, opened: saved.opened.length, newHabits: fresh.map((h) => ({ id: h.id, text: habits.describe(h) })) };
+    const counts = ["mine", "theirs", "others", "unassigned"].reduce((o, d) => ({ ...o, [d]: saved.opened.filter((f) => f.direction === d).length }), {});
+    return { recordId: saved.record.id, title: saved.record.title, duplicate: !!saved.duplicate, opened: saved.opened.length, counts, newHabits: fresh.map((h) => ({ id: h.id, text: habits.describe(h) })) };
   }
 
   const api = {
@@ -165,10 +170,19 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
         habitOffers: habits.forMeeting(r.title).map((h) => ({ id: h.id, label: h.label })),
       };
     },
+    editItem(id, patch = {}) { const r = records.editFollowUp(id, patch); if (r.error) throw new Error(r.error); return followUp(r.followUp); },
+    renameMeeting(id, title) {
+      const t = String(title || "").trim(); if (!t) throw new Error("type a name");
+      const r = records.renameRecord(id, t); if (r.error) throw new Error(r.error); return true;
+    },
+    deleteMeeting(id) { const r = records.trashRecord(id); if (r.error) throw new Error(r.error); emit("meeting", { recordId: id, trashed: true }); return r; },
+    trash() { return records.listTrash({ now: now() }); },
+    restoreMeeting(id) { const r = records.restoreRecord(id); if (r.error) throw new Error(r.error); emit("meeting", { recordId: id }); return r; },
+    deleteMeetingForever(id) { const r = records.deleteForever(id); if (r.error) throw new Error(r.error); return true; },
     async analyzeText({ text, title = "pasted transcript", workspace } = {}) {
       if (!text || text.trim().length < 20) throw new Error("paste a longer transcript");
       const t = transcripts.saveCopy(text, { title, source: "pasted" });
-      return analyzeAndSave(text, { source: "pasted transcript", transcriptPath: t.file, transcriptId: t.id, workspace });
+      return analyzeAndSave(text, { title, source: "pasted transcript", transcriptPath: t.file, transcriptId: t.id, workspace, lockWorkspace: !!workspace });
     },
     // One import for everything: a tracker spreadsheet, a written MoM, or a transcript.
     async importFile(file, { workspace } = {}) {
@@ -213,7 +227,8 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
     async analyzeRecording(id) {
       const text = transcripts.read(id);
       if (!text || text.trim().length < 20) throw new Error("that recording is empty");
-      return analyzeAndSave(text, { source: "recording", transcriptPath: path.join(transcripts.root(), id, "transcript.txt"), transcriptId: id });
+      const meta = transcripts.list({ limit: 500 }).find((m) => m.id === id) || {};
+      return analyzeAndSave(text, { title: meta.title, source: "recording", transcriptPath: path.join(transcripts.root(), id, "transcript.txt"), transcriptId: id });
     },
     async draftNotifications(recordId) {
       const r = records.getRecord(recordId);
@@ -243,7 +258,7 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
     startMeeting({ title = "Meeting", workspace, brief } = {}) {
       if (live) throw new Error(`already listening (${live.mode})`);
       const t = transcripts.start({ title, source: "mic" });
-      live = { mode: "meeting", title, startedAt: now().toISOString(), transcript: t, workspace: workspace || ws.current(), lines: [], brief: brief || null, notes: "" };
+      live = { mode: "meeting", title, startedAt: now().toISOString(), transcript: t, workspace: workspace || ws.current(), workspaceChosen: !!workspace, lines: [], brief: brief || null, notes: "" };
       emit("listen", { state: "starting", mode: "meeting", title, startedAt: live.startedAt });
       const cur = live;
       const maxMin = Number(process.env.FRIDAY_MAX_MEETING_MIN) || 180;
@@ -252,9 +267,9 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
         dir: path.join(t.dir, "audio"),
         onReady: (st) => emit("listen", { state: "live", mode: "meeting", title, startedAt: cur.startedAt, sources: st && typeof st === "object" ? { me: !!st.me, them: !!st.them } : { me: true, them: false } }),
         onStatus: (st) => { if (st && st.callError && !st.them) emit("error", { message: "Couldn't capture the call audio — recording your mic only." }); if (st && st.error) emit("error", { message: "Transcription: " + st.error }); },
-        onText: (text, speaker) => {
+        onText: (text, speaker, x) => {
           t.append(text, speaker || null);
-          const line = { t: Date.now(), speaker: speaker || null, text };
+          const line = { t: Date.now(), speaker: speaker || null, text, channel: (x && x.channel) || null };
           cur.lines.push(line);
           emit("heard", { text, speaker: speaker || null });
           const q = questionForMe(line);
@@ -284,7 +299,7 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
       cur.transcript.finish();
       if (text.trim().length < 20) return { stopped: true, analysed: false, reason: "didn't catch enough to work with", transcriptId: cur.transcript.id };
       if (!analyse || !configured()) return { stopped: true, analysed: false, transcriptId: cur.transcript.id };
-      const r = await analyzeAndSave(text, { title: cur.title, source: "live meeting (mic)", transcriptPath: cur.transcript.file, transcriptId: cur.transcript.id, workspace: cur.workspace });
+      const r = await analyzeAndSave(text, { title: cur.title, source: "live meeting (mic)", transcriptPath: cur.transcript.file, transcriptId: cur.transcript.id, workspace: cur.workspace, lockWorkspace: cur.workspaceChosen });
       return { stopped: true, analysed: true, ...r };
     },
     // "What should I say?" — about the last ~45 seconds of the call, with the few

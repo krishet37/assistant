@@ -72,10 +72,31 @@ function createMerger({ commit, holdMs = 12000, now = () => Date.now() }) {
   return { add, flush: () => flush(true), tick: () => flush(false), size: () => pending.length };
 }
 
+// "Myself Madhav", "I am Madhav", "my name is Madhav", "this is Rahul",
+// "main Madhav hoon", "mera naam Madhav hai" -> "Madhav". Labels follow the
+// audio channel (this PC's mic vs the call), so when someone introduces
+// themselves, that name is used for their channel from then on.
+const NOT_NAMES = new Set(("going here back sure fine okay ok sorry not just also there calling speaking ready good done new the a on in at with from trying working friday " +
+  "monday tuesday wednesday thursday saturday sunday january february march april may june july august september october november december today tomorrow").split(" "));
+function selfIntro(text) {
+  const t = String(text || "");
+  const pats = [
+    /\b(?:[Mm]yself|[Mm]y name is|[Mm]y name's|I am|I'm|[Tt]his is|[Tt]his side|[Hh]ere is)\s+([A-Z][a-z]{2,15})\b/,
+    /\bmain\s+([A-Z][a-z]{2,15})\s+(?:hoon|hun|hu|bol raha|bol rahi)/i,
+    /\bmera naam\s+([A-Za-z]{3,15})\s+(?:hai|he)/i,
+  ];
+  for (const re of pats) {
+    const m = t.match(re);
+    if (m && !NOT_NAMES.has(m[1].toLowerCase())) return m[1][0].toUpperCase() + m[1].slice(1);
+  }
+  return null;
+}
+
 // The live pipeline used by the app while a meeting is recorded.
 function createCallTranscriber({ dir, onText, onState = () => {}, meName = "Me", transcribe = require("./whisper").transcribeWav, cancel = () => require("./whisper").cancelAll(), keepAudio = process.env.FRIDAY_KEEP_AUDIO === "1", minRms = 0.006 }) {
   fs.mkdirSync(dir, { recursive: true });
   const queue = [];
+  const names = { me: meName, them: "Them" };
   let busy = false, stopped = false, cancelled = false, seq = 0, failures = 0, dropped = 0;
   const merger = createMerger({ commit: (x) => onText(x.text, x.speaker, x) });
   const ticker = setInterval(() => merger.tick(), 2000);
@@ -89,7 +110,11 @@ function createCallTranscriber({ dir, onText, onState = () => {}, meName = "Me",
       try {
         const text = await transcribe(job.file);
         failures = 0;
-        if (text) merger.add({ channel: job.channel, speaker: job.channel === "me" ? meName : "Them", text, start: job.start, end: job.end });
+        if (text) {
+          const intro = selfIntro(text);
+          if (intro) names[job.channel] = intro;
+          merger.add({ channel: job.channel, speaker: names[job.channel], text, start: job.start, end: job.end });
+        }
       } catch (e) {
         failures++;
         onState({ error: e.message });
@@ -135,4 +160,4 @@ function createCallTranscriber({ dir, onText, onState = () => {}, meName = "Me",
   return api;
 }
 
-module.exports = { wav, rms, overlap, createMerger, createCallTranscriber };
+module.exports = { wav, rms, overlap, createMerger, createCallTranscriber, selfIntro };

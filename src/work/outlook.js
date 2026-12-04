@@ -150,6 +150,13 @@ async function check({ run = runPs } = {}) {
   try {
     const r = await run(CHECK_SCRIPT, {}, { timeoutMs: 90000 });
     if (!r.ok) return { ok: false, error: explain(new Error(r.error || "unknown")) };
+    // learn who "you" are from the Outlook account, if nobody typed a name yet
+    try {
+      const profile = require("../friday/profile");
+      const p = profile.load();
+      const emails = new Set(p.emails || []); if (r.email) emails.add(String(r.email).toLowerCase());
+      profile.save({ emails: [...emails], ...(p.name || process.env.FRIDAY_ME_NAME || !r.user ? {} : { name: r.user }) });
+    } catch {}
     return r;
   } catch (e) { return { ok: false, error: e.message }; }
 }

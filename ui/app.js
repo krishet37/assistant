@@ -121,6 +121,8 @@ async function renderHome() {
   setTitle(`${t("greet." + home.greeting)}${name ? ", " + name : ""}`, `${home.workspace.name} — ${new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}`);
   const s = home.stats;
   const parts = [];
+  if (!st.me.configured) view.append(h("div", { class: "notice" }, h("div", { text: "Friday doesn't know your name yet, so it can't tell what you owe from what others owe you — everything lands in “Between others”." }),
+    h("div", { class: "row" }, h("button", { class: "btn small primary", onclick: () => go("settings"), text: "Set your name in Settings" }))));
   view.append(h("p", { class: "summary" }, ...sentence(s, home)));
 
   if (home.interrupted.length) view.append(h("div", { class: "notice" }, h("div", { text: t("interrupted") }),
@@ -184,11 +186,13 @@ function sentence(s, home) {
 
 // ── meetings ─────────────────────────────────────────────────────────────
 async function renderMeetings(opts = {}) {
-  const data = await call("meetings");
+  const [data, trash] = await Promise.all([call("meetings"), call("trash")]);
   view.append(h("div", { class: "bar" },
     h("button", { class: "btn primary", onclick: () => askTitleAndRecord(), text: t("m.record") }),
     h("button", { class: "btn", onclick: (e) => importTranscript(e.currentTarget), text: t("m.import") }),
-    h("button", { class: "btn", onclick: () => pasteTranscript(), text: t("m.paste") })));
+    h("button", { class: "btn", onclick: () => pasteTranscript(), text: t("m.paste") }),
+    h("span", { style: "flex:1" }),
+    h("button", { class: "btn ghost", onclick: () => openTrash(), text: trash.length ? `Trash (${trash.length})` : "Trash" })));
   if (!data.meetings.length) { view.append(h("div", { class: "empty", text: t("m.none") })); return; }
   const detail = h("div", {});
   const list = h("ul", { class: "list" });
@@ -204,8 +208,11 @@ async function renderMeetings(opts = {}) {
 async function meetingDoc(id) {
   const m = await call("meeting", id);
   const by = (d) => m.items.filter((f) => f.direction === d);
-  const li = (f, showOwner) => h("li", {}, showOwner && f.who ? h("b", { text: f.who + ": " }) : null, f.what, f.with ? h("span", { class: "muted", text: ` (with ${f.with})` }) : null, h("span", { class: "muted", text: ` — ${f.status === "done" ? "Done" : tl(f)}` }));
-  const doc = h("article", { class: "doc" }, h("h2", { text: m.title }), h("p", { class: "lead", text: `${fmtDate(m.date)}${m.attendees && m.attendees.length ? " — " + m.attendees.map((a) => a.name).join(", ") : ""}` }), h("p", { text: m.summary }));
+  const li = (f, showOwner) => h("li", {}, showOwner && f.who ? h("b", { text: f.who + ": " }) : null, f.what, !showOwner && f.who ? h("span", { class: "muted", text: ` (for ${f.who})` }) : null, f.with ? h("span", { class: "muted", text: ` (with ${f.with})` }) : null, h("span", { class: "muted", text: ` — ${f.status === "done" ? "Done" : tl(f)}` }),
+    " ", h("button", { class: "btn small ghost", title: "Fix who owes this, the person, the task or the date", onclick: () => editItem(f, m.id), text: "Edit" }));
+  const doc = h("article", { class: "doc" }, h("div", { class: "row", style: "display:flex;align-items:flex-start;gap:8px" }, h("h2", { text: m.title, style: "flex:1;margin:0" }),
+    h("button", { class: "btn small ghost", onclick: () => renameMeeting(m), text: "Rename" }),
+    h("button", { class: "btn small ghost", onclick: () => deleteMeeting(m), text: "Delete" })), h("p", { class: "lead", text: `${fmtDate(m.date)}${m.attendees && m.attendees.length ? " — " + m.attendees.map((a) => a.name).join(", ") : ""}` }), h("p", { text: m.summary }));
   if (m.habitOffers.length) doc.append(h("div", { class: "notice" }, h("div", { text: t("m.offer") }), ...m.habitOffers.map((o) => h("div", { class: "row" }, h("span", { text: o.label }), h("button", { class: "btn small primary", onclick: (e) => busy(e.currentTarget, () => runHabit(o.id, m.id)), text: t("m.doit") })))));
   doc.append(h("div", { class: "twoway" },
     h("div", { class: "d" }, h("h3", { text: t("m.youowe") }), by("mine").length ? h("ul", {}, ...by("mine").map((f) => li(f))) : h("div", { class: "muted", text: "—" })),
@@ -219,6 +226,38 @@ async function meetingDoc(id) {
     h("button", { class: "btn", onclick: async () => { const p = await call("calendarFile", m.id); F.openPath(p); }, text: t("m.cal") }),
     m.transcriptPath ? h("button", { class: "btn ghost", onclick: () => F.openPath(m.transcriptPath), text: t("m.transcript") }) : null));
   return doc;
+}
+
+const DIR_LABEL = { mine: "I owe this", theirs: "Owed to me", others: "Between other people", unassigned: "No owner yet" };
+function editItem(f, meetingId) {
+  const dirSel = h("select", {}, ...Object.entries(DIR_LABEL).map(([v, l]) => h("option", { value: v, selected: v === f.direction, text: l })));
+  const whoI = h("input", { value: f.who || "", placeholder: "The other person (e.g. Madhav)", style: "width:100%" });
+  const whatI = h("input", { value: f.what || "", style: "width:100%" });
+  const dueI = h("input", { value: f.due ? String(f.due).slice(0, 10) : (f.timeline || ""), placeholder: "e.g. 11 Dec, Friday, kal, Immediate", style: "width:100%" });
+  dialog("Edit item", [h("label", { class: "f" }, "Who owes it", dirSel), h("label", { class: "f" }, "Person", whoI), h("label", { class: "f" }, "What", whatI), h("label", { class: "f" }, "By when", dueI)],
+    [{ label: t("cancel") }, { label: "Save", primary: true, run: async () => {
+      await call("editItem", f.id, { direction: dirSel.value, who: whoI.value, what: whatI.value, due: dueI.value.trim() || null });
+      toast("Updated."); if (meetingId) go("meetings", { select: meetingId }); else go(current || "ledger");
+    } }]);
+}
+function renameMeeting(m) {
+  const inp = h("input", { value: m.title, style: "width:100%" });
+  dialog("Rename meeting", [inp], [{ label: t("cancel") }, { label: "Save", primary: true, run: async () => { await call("renameMeeting", m.id, inp.value); go("meetings", { select: m.id }); } }]);
+}
+function deleteMeeting(m) {
+  dialog("Delete this meeting?", [h("p", { text: `“${m.title}” and its ${m.items.length} item(s) go to the Trash. You can restore them for 7 days; after that they're deleted for good.` })],
+    [{ label: t("cancel") }, { label: "Move to Trash", primary: true, run: async () => { await call("deleteMeeting", m.id); toast("Moved to Trash. Restore it from Meetings → Trash within 7 days."); go("meetings"); } }]);
+}
+async function openTrash() {
+  const items = await call("trash");
+  const daysLeft = (u) => Math.max(0, Math.ceil((new Date(u) - Date.now()) / 86400000));
+  const dlg = document.getElementById("genericDlg");
+  const body = items.length ? items.map((x) => h("div", { class: "row", style: "display:flex;align-items:center;gap:8px;margin:6px 0" },
+      h("span", { style: "flex:1" }, h("b", { text: x.title }), h("span", { class: "muted small", text: ` — ${fmtDate(x.date)}, ${x.items} item(s), deleted for good in ${daysLeft(x.until)} day(s)` })),
+      h("button", { class: "btn small primary", onclick: async () => { await call("restoreMeeting", x.id); dlg.close(); toast(`Restored “${x.title}”.`); go("meetings", { select: x.id }); }, text: "Restore" }),
+      h("button", { class: "btn small ghost", onclick: async () => { if (!confirm(`Delete “${x.title}” for good? This can't be undone.`)) return; await call("deleteMeetingForever", x.id); dlg.close(); openTrash(); }, text: "Delete for good" })))
+    : [h("p", { class: "muted", text: "The Trash is empty. Deleted meetings stay here for 7 days." })];
+  dialog("Trash", body, [{ label: t("close") }]);
 }
 
 async function runHabit(habitId, recordId) {
@@ -244,7 +283,10 @@ function pasteTranscript() {
 }
 function afterAnalysis(r) {
   if (r.duplicate) toast("This meeting was already saved — nothing duplicated.");
-  else toast(`Saved — ${r.opened} item(s) added to your ledger.`);
+  else if (r.counts) {
+    const c = r.counts, parts = [c.mine && `${c.mine} you owe`, c.theirs && `${c.theirs} owed to you`, c.others && `${c.others} between others`, c.unassigned && `${c.unassigned} with no owner`].filter(Boolean);
+    toast(`Saved “${r.title || "meeting"}” — ${parts.length ? parts.join(", ") : "no action items found"}. Use Edit on an item to fix who owes it.`);
+  } else toast(`Saved — ${r.opened} item(s) added to your ledger.`);
   go("meetings", { select: r.recordId });
 }
 
@@ -300,6 +342,7 @@ async function renderLedger() {
   view.append(h("div", { class: `panel side ${side}`, style: "padding:6px 16px" }, h("ul", { class: "rows" }, ...arr.map((f) => {
     const row = itemRow(f, side);
     if (ledgerStatus === "done") row.querySelector(".acts").replaceChildren(h("button", { class: "btn small", onclick: async () => { await call("reopen", f.id); go("ledger"); }, text: t("reopen") }));
+    else { const acts = row.querySelector(".acts"); if (acts) acts.append(h("button", { class: "btn small ghost", onclick: () => editItem(f, null), text: "Edit" })); }
     return row;
   }))));
 }
@@ -528,7 +571,7 @@ async function askTitleAndRecord() {
       h("p", { text: "Whisper isn't set up on this PC, so Friday would use Windows' old speech engine. It gets most words wrong with Indian English, Hindi and Hinglish, and only hears your mic." }),
       h("p", {}, h("b", { text: "Fix: " }), "double-click ", h("b", { text: "Setup Whisper.bat" }), " in Friday's folder (one-time, about 600 MB), then restart Friday."),
       h("p", { class: "muted small", text: "Or, after a Teams/Zoom call, use Import MoM, tracker or transcript with the meeting's own transcript file." }),
-    ], [{ label: t("cancel") }, { label: "Record anyway", run: async () => askTitleAndRecordNow() }]);
+    ], [{ label: t("cancel") }, { label: "Record anyway", keepOpen: true, run: async () => askTitleAndRecordNow() }]);
   }
   askTitleAndRecordNow();
 }
