@@ -34,7 +34,12 @@
       <div class="livepanel" role="status" aria-live="polite">
         <div class="clock" id="liveClock">0:00</div>
         <div><div class="what" id="liveWhat"></div><div class="heard" id="liveHeard"></div></div>
-        <button class="btn" id="stopBtn"><span data-t="mic.stop">Stop</span></button>
+        <div class="liveacts">
+          <button class="btn primary" id="suggestBtn" title="What should I say? (Alt+Shift+S)">What should I say?</button>
+          <button class="btn" id="stopBtn"><span data-t="mic.stop">Stop</span></button>
+        </div>
+        <div class="assist" id="assist" hidden></div>
+        <details class="notes"><summary>Notes for this meeting</summary><textarea id="liveNotes" rows="3" placeholder="Anything Friday should know — goals, numbers, what you must not agree to"></textarea></details>
       </div>
     </div>
     <div class="view" id="view" tabindex="-1"></div>

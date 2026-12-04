@@ -15,13 +15,22 @@ const { dataPath, readJson, writeJson } = require("./paths");
 const file = () => dataPath("profile.json");
 const list = (s) => String(s || "").split(/[,;]/).map((x) => x.trim()).filter(Boolean);
 
+// Read once and reuse until the file changes (workspace lookups ask for it per item).
+let cache = { path: null, mtime: -1, data: {} };
 function load() {
-  return readJson(file(), {});
+  const f = file();
+  let mtime = -2;
+  try { mtime = require("fs").statSync(f).mtimeMs; } catch {}
+  if (cache.path === f && cache.mtime === mtime) return { ...cache.data };
+  const data = readJson(f, {});
+  cache = { path: f, mtime, data };
+  return { ...data };
 }
 function save(patch) {
   const cur = load();
   const next = { ...cur, ...patch };
   writeJson(file(), next);
+  cache = { path: null, mtime: -1, data: {} };
   return next;
 }
 

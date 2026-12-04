@@ -90,6 +90,17 @@ body.listening .btn.mic.on .dot { border-color: #fff; background: #fff; animatio
 /* ── live panel (only while the mic is on) ─────────────────────────────── */
 .livepanel { display: none; margin: 0 32px 12px; border: 1.5px solid var(--live); background: var(--live-soft); border-radius: var(--r-m); padding: 12px 16px; grid-template-columns: auto 1fr auto; gap: 16px; align-items: center; }
 body.listening .livepanel { display: grid; }
+.livepanel .liveacts { display: flex; gap: 8px; }
+.assist { grid-column: 1 / -1; background: var(--sheet); border-radius: var(--r-m); padding: 12px 14px; border-left: 4px solid var(--act); }
+.assist .say { font: 600 18px/1.35 var(--display); }
+.assist ul { margin: 6px 0 0; padding-left: 18px; color: var(--ink-2); }
+.assist .q { font-size: 12.5px; color: var(--ink-2); margin-bottom: 4px; }
+.notes { grid-column: 1 / -1; font-size: 13px; color: var(--ink-2); }
+.notes textarea { margin-top: 6px; }
+.heard .spk { font-weight: 600; color: var(--ink); }
+.src { font-size: 12px; color: var(--ink-2); font-weight: 400; margin-left: 8px; }
+.brief h3 { font: 600 14px var(--display); margin: 14px 0 4px; }
+.brief ul { margin: 0; padding-left: 18px; }
 .livepanel .clock { font: 600 26px/1 var(--display); color: var(--live); font-variant-numeric: tabular-nums; min-width: 86px; }
 .livepanel .what { font-weight: 600; }
 .livepanel .heard { white-space: pre-line; color: var(--ink-2); font-size: 13px; max-height: 3.1em; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
@@ -230,7 +241,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--act); outline: n
 .convo .close { position: sticky; top: 0; float: right; }
 
 /* ── modal + toast ─────────────────────────────────────────────────────── */
-dialog { border: 1px solid var(--rule); border-radius: var(--r-l); background: var(--sheet); color: var(--ink); padding: 22px 24px; width: min(640px, 92vw); box-shadow: 0 24px 80px rgba(16, 24, 48, .28); }
+dialog { max-height: 86vh; overflow: auto; border: 1px solid var(--rule); border-radius: var(--r-l); background: var(--sheet); color: var(--ink); padding: 22px 24px; width: min(640px, 92vw); box-shadow: 0 24px 80px rgba(16, 24, 48, .28); }
 dialog::backdrop { background: rgba(18, 22, 31, .42); }
 dialog h2 { font: 600 19px/1.25 var(--display); margin: 0 0 10px; }
 dialog .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }

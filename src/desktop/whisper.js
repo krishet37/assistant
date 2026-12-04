@@ -1,0 +1,68 @@
+// Local speech-to-text with whisper.cpp — runs on this PC, understands Hindi,
+// English and Hinglish, no internet. Used for meeting audio (both the call and
+// your mic).
+//
+// Setup (once):
+//   1. Download whisper.cpp for Windows (whisper-bin-x64.zip from
+//      github.com/ggml-org/whisper.cpp/releases) and unzip it, e.g. to C:\whisper
+//   2. Download a model, e.g. ggml-large-v3-turbo-q5_0.bin (multilingual, ~550 MB)
+//      or ggml-small.bin (faster, weaker) from huggingface.co/ggerganov/whisper.cpp
+//   3. In .env:
+//        FRIDAY_WHISPER_BIN=C:\whisper\whisper-cli.exe
+//        FRIDAY_WHISPER_MODEL=C:\whisper\ggml-large-v3-turbo-q5_0.bin
+//        FRIDAY_WHISPER_LANG=auto     (or hi / en)
+//
+// transcribeWav(file) -> text. The runner is injectable for tests.
+
+const fs = require("fs");
+const os = require("os");
+const { execFile } = require("child_process");
+
+function config(env = process.env) {
+  const bin = env.FRIDAY_WHISPER_BIN || "";
+  const model = env.FRIDAY_WHISPER_MODEL || "";
+  const ok = !!(bin && model && fs.existsSync(bin) && fs.existsSync(model));
+  return { bin, model, lang: env.FRIDAY_WHISPER_LANG || "auto", threads: Number(env.FRIDAY_WHISPER_THREADS) || Math.max(2, Math.min(8, os.cpus().length - 1)), ok,
+    problem: ok ? null : !bin || !model ? "Whisper isn't set up (FRIDAY_WHISPER_BIN and FRIDAY_WHISPER_MODEL in .env)" : !fs.existsSync(bin) ? `can't find ${bin}` : `can't find ${model}` };
+}
+
+// A short hint helps names and Hinglish come out right. Kept tiny on purpose.
+function prompt(env = process.env) {
+  const p = env.FRIDAY_WHISPER_PROMPT;
+  if (p) return p;
+  let name = "", topics = "";
+  try { name = require("../friday/profile").me().name || ""; } catch {}
+  try { topics = require("../friday/workspaces").list().map((w) => w.name).join(", "); } catch {}
+  return `Work meeting${topics ? ` (${topics})` : ""}.${name ? ` ${name} is speaking.` : ""} Haan, main kal tak bhej dunga.`;
+}
+
+// Lines whisper produces for silence/noise — never real speech.
+const NOISE = /^\s*(\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|♪+|thank you\.?|thanks for watching!?|you|\.+|-)\s*$/i;
+
+function clean(stdout) {
+  return String(stdout || "")
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^\s*\[\d{2}:\d{2}[^\]]*\]\s*/, "").trim())
+    .filter((l) => l && !NOISE.test(l))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function defaultRun(bin, args, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    execFile(bin, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024, encoding: "utf8" }, (err, stdout, stderr) => {
+      if (err) return reject(new Error(String(stderr || err.message).split(/\r?\n/).filter(Boolean).slice(-1)[0] || "whisper failed"));
+      resolve(stdout);
+    });
+  });
+}
+
+async function transcribeWav(file, { env = process.env, run = defaultRun, lang } = {}) {
+  const c = config(env);
+  if (!c.ok && run === defaultRun) throw new Error(c.problem);
+  const args = ["-m", c.model, "-f", file, "-l", lang || c.lang, "-t", String(c.threads), "-nt", "-np", "--prompt", prompt(env)];
+  return clean(await run(c.bin, args, Number(env.FRIDAY_WHISPER_TIMEOUT_MS) || 180000));
+}
+
+module.exports = { config, transcribeWav, clean, prompt, NOISE };

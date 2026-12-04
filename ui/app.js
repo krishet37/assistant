@@ -63,6 +63,8 @@ function tl(f) {
   return f.timeline || "No timeline";
 }
 const tlClass = (f) => "when" + (f.when === "overdue" && f.timelineKind !== "ongoing" ? " is-late" : f.timelineKind === "immediate" ? " is-now" : "");
+// shorten at a word boundary, with an ellipsis
+const clip = (text, n) => { const x = String(text || ""); if (x.length <= n) return x; const cut = x.slice(0, n); return cut.slice(0, Math.max(cut.lastIndexOf(" "), n * 0.6)).replace(/[\s,;:–-]+$/, "") + "…"; };
 const ago = (hours) => (hours < 24 ? `${Math.max(1, Math.round(hours))}h` : `${Math.round(hours / 24)}d`);
 const fmtTime = (iso) => new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false });
 
@@ -107,7 +109,7 @@ function itemRow(f, side) {
       h("span", { class: tlClass(f), text: (late && f.timelineKind !== "ongoing" ? t("late") + ", " : "") + tl(f) }),
       f.with ? h("span", { text: `with ${f.with}` }) : null,
       f.sourceTitle && f.sourceTitle !== f.what && (f.source === "meeting" || f.source === "tracker") ? h("span", { text: f.sourceTitle }) : null,
-      f.note ? h("span", { class: "note", text: f.note.split("\n")[0].slice(0, 140) }) : null),
+      f.note ? h("span", { class: "note", text: clip(f.note.split("\n")[0], 140) }) : null),
     h("div", { class: "acts" },
       side === "lena" ? h("button", { class: "btn small", onclick: (e) => chase(f, e.currentTarget), text: t("chase") }) : null,
       h("button", { class: "btn small", onclick: async () => { await call("done", f.id); toast(`${t("done")}: ${f.what}`); refresh(); }, text: t("done") })));
@@ -141,7 +143,7 @@ async function renderHome() {
   right.append(h("section", { class: "panel" }, h("h2", {}, t("today")),
     cal.length ? h("ul", { class: "day" }, ...cal.map((ev) => h("li", { class: new Date(ev.end || ev.start).getTime() < now ? "past" : "" },
       h("span", { class: "t", text: fmtTime(ev.start) }), h("span", { class: "s", text: ev.subject }),
-      new Date(ev.end || ev.start).getTime() >= now ? h("button", { class: "btn small", title: t("m.record"), onclick: () => startMeeting(ev.subject), text: t("record") }) : h("span")))) : h("div", { class: "empty", text: home.mail ? t("nomeet") : t("nomail") })));
+      new Date(ev.end || ev.start).getTime() >= now ? h("span", { style: "display:flex;gap:4px" }, h("button", { class: "btn small", onclick: () => openBrief(ev), text: "Brief" }), h("button", { class: "btn small", title: t("m.record"), onclick: async () => { pendingBrief = (await call("brief", ev)).text; startMeeting(ev.subject); }, text: t("record") })) : h("span")))) : h("div", { class: "empty", text: home.mail ? t("nomeet") : t("nomail") })));
   const mailPanel = h("section", { class: "panel" }, h("h2", {}, t("needreply"), home.mail ? h("span", { class: "right", text: `${t("synced")} ${fmtTime(home.mail.syncedAt)}` }) : null));
   if (!home.mail) mailPanel.append(h("div", { class: "empty" }, t("nomail"), h("br"), h("button", { class: "btn primary", onclick: (e) => syncMail(e.currentTarget), text: t("sync") })));
   else if (!home.mail.needsReply.length) mailPanel.append(h("div", { class: "empty", text: t("allclear") }));
@@ -152,7 +154,7 @@ async function renderHome() {
   if (home.mail && home.mail.waitingOn.length) right.append(h("section", { class: "panel" }, h("h2", {}, t("waiting")),
     h("ul", { class: "mails" }, ...home.mail.waitingOn.map((m) => h("li", {}, h("span", { class: "s", text: `${m.who}: ${m.subject}` }), h("span", { class: "m", text: `${m.waitingDays}d` }), h("button", { class: "btn small a", onclick: async () => { await call("track", { id: m.id, kind: "waiting" }); toast(t("track") + " ✓"); refresh(); }, text: t("track") }))))));
   const dueSpan = (f) => h("span", { class: "due" + (f.when === "overdue" && f.timelineKind !== "ongoing" ? " is-late" : ""), text: ` — ${f.when === "overdue" && f.timelineKind !== "ongoing" ? "late, " : ""}${tl(f)}` });
-  const cell = (arr) => (arr.length ? h("ul", {}, ...arr.map((f) => h("li", {}, f.what, dueSpan(f)))) : h("span", { class: "none", text: "—" }));
+  const cell = (arr) => (arr.length ? h("ul", {}, ...arr.slice(0, 5).map((f) => h("li", {}, f.what, dueSpan(f))), arr.length > 5 ? h("li", {}, h("button", { class: "btn ghost small", onclick: () => go("timeline"), text: `+${arr.length - 5} more` })) : null) : h("span", { class: "none", text: "—" }));
   const me = name || "You";
   const owes = h("section", { class: "panel owes", "aria-label": "Who owes what to whom" }, h("h2", {}, "Who owes what to whom"),
     home.people.length ? h("table", {}, h("thead", {}, h("tr", {}, h("th", { text: "Person" }), h("th", { class: "d", text: `${me} owes them` }), h("th", { class: "l", text: `They owe ${me}` }))),
@@ -169,7 +171,7 @@ async function renderHome() {
     last ? h("button", { class: "tile", onclick: () => go("meetings", { select: last.id }) }, ico("M4 6h16M4 12h10M4 18h7"), h("span", { class: "tt", text: t("tile.msgs") }), h("span", { class: "td", text: last.title })) : null,
     h("button", { class: "tile", onclick: () => go("files") }, ico("M6 3h8l4 4v14H6zM14 3v4h4"), h("span", { class: "tt", text: t("f.choose") }), h("span", { class: "td", text: t("f.keep") })));
   const recent = home.meetings.length ? h("section", { class: "panel" }, h("h2", {}, t("nav.meetings")),
-    h("ul", { class: "mails" }, ...home.meetings.map((m) => h("li", {}, h("span", { class: "s", text: m.title }), h("span", { class: "m", text: `${fmtDate(m.date)} — ${String(m.summary || "").slice(0, 120)}` }), h("button", { class: "btn small a", onclick: () => go("meetings", { select: m.id }), text: "Open" }))))) : null;
+    h("ul", { class: "mails" }, ...home.meetings.map((m) => h("li", {}, h("span", { class: "s", text: m.title }), h("span", { class: "m", text: `${fmtDate(m.date)} — ${clip(m.summary, 120)}` }), h("button", { class: "btn small a", onclick: () => go("meetings", { select: m.id }), text: "Open" }))))) : null;
   view.append(h("div", { class: "homegrid" }, h("div", {}, ledger, owes, shortcuts, recent), right));
 }
 
@@ -247,6 +249,7 @@ function afterAnalysis(r) {
 }
 
 // ── timeline ─────────────────────────────────────────────────────────────
+const expanded = new Set();
 async function renderTimeline() {
   const T = await call("timeline");
   const G = T.groups;
@@ -257,15 +260,17 @@ async function renderTimeline() {
   for (const [k, label] of sections) {
     if (!G[k].length) continue;
     tlv.append(h("h2", { class: "tlh" + (k === "late" ? " late" : ""), text: `${label}`, }, h("span", { class: "n", text: ` ${G[k].length}` })));
-    tlv.append(h("ol", { class: "tll" }, ...G[k].map((f) => h("li", { class: `dir-${f.direction}` },
+    const shown = expanded.has(k) ? G[k] : G[k].slice(0, 60);
+    tlv.append(h("ol", { class: "tll" }, ...shown.map((f) => h("li", { class: `dir-${f.direction}` },
       h("div", { class: "tld" }, h("span", { class: "d1", text: f.due && !["ongoing"].includes(f.timelineKind) ? new Date(f.due + "T00:00:00").getDate() : "" }), h("span", { class: "d2", text: f.due && f.timelineKind !== "ongoing" ? new Date(f.due + "T00:00:00").toLocaleDateString("en-IN", { month: "short" }) : "" })),
       h("div", { class: "tlb" },
         h("div", { class: "tlw" }, h("b", { text: f.from }), f.to ? [" → ", h("b", { text: f.to })] : null),
         h("div", { class: "what", text: f.what }),
-        h("div", { class: "meta" }, h("span", { class: tlClass(f), text: tl(f) }), f.team || f.sourceTitle ? h("span", { text: f.team || f.sourceTitle }) : null, f.note ? h("span", { class: "note", text: f.note.split("\n")[0].slice(0, 160) }) : null)),
+        h("div", { class: "meta" }, h("span", { class: tlClass(f), text: tl(f) }), f.team || f.sourceTitle ? h("span", { text: f.team || f.sourceTitle }) : null, f.note ? h("span", { class: "note", text: clip(f.note.split("\n")[0], 160) }) : null)),
       h("div", { class: "acts" },
         f.direction === "theirs" ? h("button", { class: "btn small", onclick: (e) => chase(f, e.currentTarget), text: t("chase") }) : null,
         h("button", { class: "btn small", onclick: async () => { await call("done", f.id); toast(`${t("done")}: ${f.what}`); go("timeline"); }, text: t("done") }))))));
+    if (shown.length < G[k].length) tlv.append(h("button", { class: "btn ghost small", onclick: () => { expanded.add(k); go("timeline"); }, text: `Show all ${G[k].length}` }));
   }
   view.append(tlv);
 }
@@ -423,7 +428,9 @@ async function renderSettings() {
     h("section", { class: "panel" }, h("h2", { text: t("s.model") }),
       s.backend === "ollama" ? (s.ollama.running ? h("label", { class: "f" }, `Ollama · ${s.ollama.host}`, model) : h("p", { class: "muted", text: t("s.ollamaOff") })) : h("p", { text: "Claude via the Anthropic API (set in .env)" }),
       h("p", { class: "muted small", text: "Bigger models write better Hindi and Hinglish summaries. qwen3:14b or gemma3:12b if your PC has 16 GB+ memory." }),
-      h("h2", { style: "margin-top:14px", text: t("s.keys") }), h("p", { class: "small" }, `${t("mic.speak")}: ${hotkeys.speak}`, h("br"), `${t("mic.record")}: ${hotkeys.meeting}`),
+      h("h2", { style: "margin-top:14px", text: "Meeting audio" }),
+      h("p", { class: "small", text: s.whisper.ok ? `Both sides of the call, transcribed on this PC with Whisper (${s.whisper.model}, language: ${s.whisper.lang}).` : `Mic only, English, using Windows' speech engine. For both sides of the call and Hindi: set up Whisper — ${s.whisper.problem}.` }),
+      h("h2", { style: "margin-top:14px", text: t("s.keys") }), h("p", { class: "small" }, `${t("mic.speak")}: ${hotkeys.speak}`, h("br"), `${t("mic.record")}: ${hotkeys.meeting}`, h("br"), `What should I say?: ${hotkeys.suggest || "Alt+Shift+S"}`),
       h("p", { class: "muted small", text: t("s.data") }))));
   view.querySelector("#saveSlot").append(h("button", { class: "btn primary", onclick: async () => {
     await call("saveSettings", { name: s.envLocked.name ? undefined : name.value, emails: emails.value, language: langSel.value === "auto" ? "" : langSel.value, ollamaModel: model.disabled ? undefined : model.value });
@@ -471,8 +478,8 @@ F.onApprove((req) => {
 });
 
 // ── the microphone ───────────────────────────────────────────────────────
-let liveTimer = null, liveStart = 0, liveMode = null;
-function setListening(state, mode, title, startedAt) {
+let liveTimer = null, liveStart = 0, liveMode = null, heardLines = [], pendingBrief = null;
+function setListening(state, mode, title, startedAt, sources) {
   const on = state === "live" || state === "starting";
   document.body.classList.toggle("listening", on);
   liveMode = on ? mode : null;
@@ -484,15 +491,17 @@ function setListening(state, mode, title, startedAt) {
   clearInterval(liveTimer);
   if (on) {
     liveStart = startedAt ? new Date(startedAt).getTime() : Date.now();
-    $("#liveWhat").textContent = mode === "meeting" ? `${t("mic.recording")}: ${title || ""}` : t("mic.listening");
-    if (state === "starting") $("#liveHeard").textContent = "";
+    $("#liveWhat").replaceChildren(mode === "meeting" ? `${t("mic.recording")}: ${title || ""}` : t("mic.listening"),
+      mode === "meeting" && sources ? h("span", { class: "src", text: sources.them ? "your mic + the call audio" : "your mic only" }) : "");
+    $("#suggestBtn").hidden = mode !== "meeting";
+    if (state === "starting") { $("#liveHeard").textContent = ""; heardLines = []; $("#assist").hidden = true; $("#liveNotes").value = ""; }
     const tick = () => { const s = Math.floor((Date.now() - liveStart) / 1000); $("#liveClock").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
     tick(); liveTimer = setInterval(tick, 1000);
   }
 }
 let recordWs = () => workspace;
 async function startMeeting(title) {
-  try { await call("startMeeting", { title: title || "Meeting", workspace: recordWs() }); recordWs = () => workspace; setListening("starting", "meeting", title || "Meeting"); } catch {}
+  try { await call("startMeeting", { title: title || "Meeting", workspace: recordWs(), brief: pendingBrief }); recordWs = () => workspace; pendingBrief = null; setListening("starting", "meeting", title || "Meeting"); } catch {}
 }
 function askTitleAndRecord() {
   const inp = h("input", { placeholder: "Meeting name", style: "width:100%" });
@@ -518,10 +527,51 @@ async function speak() {
     runCommand(r.text);
   } catch {}
 }
+function showAssist({ question, say, points, busy: isBusy }) {
+  const box = $("#assist"); box.hidden = false;
+  box.replaceChildren(...[
+    question ? h("div", { class: "q", text: `Question for you: “${question}”` }) : null,
+    isBusy ? h("div", {}, h("span", { class: "busy" }), " Thinking…") : say ? h("div", { class: "say", text: say }) : null,
+    points && points.length ? h("ul", {}, ...points.map((p) => h("li", { text: p }))) : null,
+    question && !say && !isBusy ? h("button", { class: "btn small primary", onclick: runSuggest, text: "Answer it" }) : null].filter(Boolean));
+}
+let suggesting = false;
+async function runSuggest() {
+  if (suggesting || liveMode !== "meeting") return;
+  suggesting = true; showAssist({ busy: true });
+  try { const r = await call("suggest"); showAssist(r); }
+  catch { $("#assist").hidden = true; }
+  finally { suggesting = false; }
+}
+$("#suggestBtn").addEventListener("click", runSuggest);
+let notesTimer = null;
+$("#liveNotes").addEventListener("input", () => { clearTimeout(notesTimer); notesTimer = setTimeout(() => call("setNotes", $("#liveNotes").value).catch(() => {}), 500); });
+
+async function openBrief(ev) {
+  const b = await call("brief", ev);
+  const sec = (title, items) => (items.length ? [h("h3", { text: title }), h("ul", {}, ...items)] : []);
+  const owe = b.people.flatMap((p) => p.iOwe.map((f) => h("li", {}, h("b", { text: p.name + ": " }), f.what, h("span", { class: "muted", text: ` — ${tl(f)}` }))));
+  const owed = b.people.flatMap((p) => p.theyOwe.map((f) => h("li", {}, h("b", { text: p.name + ": " }), f.what, h("span", { class: "muted", text: ` — ${tl(f)}` }))));
+  const past = b.past.map((m) => h("li", {}, h("b", { text: `${fmtDate(m.date)} ${m.title}: ` }), clip(m.summary, 220)));
+  const mail = b.mail.map((m) => h("li", { text: `${m.kind === "reply" ? "Waiting on your reply" : "You're waiting on"}: ${m.subject} (${m.who})` }));
+  const carried = (b.openFromLast || []).map((f) => h("li", {}, h("b", { text: `${f.direction === "mine" ? "You" : f.who || "?"}: ` }), f.what, h("span", { class: "muted", text: ` — ${tl(f)}` })));
+  const body = h("div", { class: "brief" },
+    h("p", { class: "muted", text: `${ev.start ? new Date(ev.start).toLocaleString("en-IN", { weekday: "long", hour: "2-digit", minute: "2-digit" }) : ""}${b.people.length ? " — with " + b.people.map((p) => p.name).join(", ") : ""}` }),
+    ...sec("You owe them", owe), ...sec("They owe you", owed), ...sec("Last time", past), ...sec("Still open from last time", carried), ...sec("Open mail with them", mail),
+    !owe.length && !owed.length && !past.length && !mail.length && !carried.length ? h("p", { class: "muted", text: "Nothing open with these people yet." }) : null);
+  dialog(`Brief: ${ev.subject}`, [body], [
+    { label: t("copy"), keepOpen: true, run: async () => { await navigator.clipboard.writeText(b.text); toast("Copied."); } },
+    { label: "Record with this brief", primary: true, run: async () => { pendingBrief = b.text; await startMeeting(ev.subject); } },
+  ]);
+}
+
 $("#recordBtn").addEventListener("click", () => (liveMode === "meeting" ? stopListening() : askTitleAndRecord()));
 $("#speakBtn").addEventListener("click", speak);
 $("#stopBtn").addEventListener("click", stopListening);
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && liveMode && !document.querySelector("dialog[open]")) stopListening(); });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && liveMode && !document.querySelector("dialog[open]")) stopListening();
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && liveMode === "meeting") { e.preventDefault(); runSuggest(); }
+});
 
 // ── command bar ──────────────────────────────────────────────────────────
 function showConvo(you, lines) {
@@ -543,11 +593,18 @@ $("#cmdForm").addEventListener("submit", (e) => { e.preventDefault(); const v = 
 
 // ── live events from the app ─────────────────────────────────────────────
 F.onEvent(({ event, data }) => {
-  if (event === "listen") setListening(data.state, data.mode, data.title, data.startedAt);
-  else if (event === "heard") { const el = $("#liveHeard"); el.textContent = (el.textContent ? el.textContent + "\n" : "") + data.text; el.textContent = el.textContent.split("\n").slice(-2).join("\n"); }
+  if (event === "listen") setListening(data.state, data.mode, data.title, data.startedAt, data.sources);
+  else if (event === "heard") {
+    heardLines.push(data); heardLines = heardLines.slice(-2);
+    $("#liveHeard").replaceChildren(...heardLines.flatMap((l, i) => [i ? "\n" : "", l.speaker ? h("span", { class: "spk", text: l.speaker + ": " }) : "", l.text]));
+  }
+  else if (event === "question") showAssist({ question: data.text });
+  else if (event === "brief-due") toast(`${data.event.subject} starts soon — open Today for the brief.`);
+  else if (event === "open-brief") openBrief(data.event);
   else if (event === "progress") toast(`${data.label}: ${data.part}/${data.of}`);
   else if (event === "meeting") { if (current === "home") refresh(); }
   else if (event === "hotkey" && data.action === "speak") speak();
+  else if (event === "hotkey" && data.action === "suggest") runSuggest();
   else if (event === "hotkeys") hotkeys = data;
   else if (event === "error") toast(data.message);
 });

@@ -75,7 +75,7 @@ function toItems(rows, { today } = {}) {
       who: mine ? to || null : r.owner || null,
       with: mine ? owners.filter((o) => !profile.isMe(o)).join(" & ") || null : null,
       counterpart: mine ? to || null : to || "me",
-      due: tl.due, timeline: tl.label, timelineKind: tl.kind,
+      due: tl.due, dueEnd: tl.end || null, timeline: tl.label, timelineKind: tl.kind,
       assigned: typeof r.assigned === "number" ? parseTimeline(r.assigned).due : parseTimeline(r.assigned).due || (r.assigned ? String(r.assigned) : null),
       note: [r.status, r.remarks && `Next: ${r.remarks}`].filter(Boolean).join("\n") || null,
       done,

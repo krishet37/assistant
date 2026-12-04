@@ -45,8 +45,18 @@ function emit(event, data) {
   if (win && !win.isDestroyed()) win.webContents.send("friday:event", { event, data });
 }
 
+// Meeting audio: both sides of the call + local Whisper when Whisper is set up
+// on Windows; otherwise the built-in Windows speech engine on the mic.
+function chooseListen() {
+  const base = require("../src/desktop/listen");
+  const w = require("../src/desktop/whisper").config();
+  if (process.env.FRIDAY_CAPTURE === "mic" || !w.ok || process.platform !== "win32") return base;
+  const call = require("./audioCapture").createCallListen({ meName: () => require("../src/friday/profile").me().name || "Me" });
+  return { ...base, startContinuous: call.startContinuous, kind: "call" };
+}
+
 const cap = createCapabilities({ approve: askWindow });
-const api = createAppApi({ cap, emit, approve: askWindow });
+const api = createAppApi({ cap, emit, approve: askWindow, listenImpl: chooseListen() });
 
 // Only these may be called from the window.
 const ALLOWED = new Set(Object.keys(api));
@@ -148,8 +158,48 @@ app.whenReady().then(() => {
       else if (!st) { showWindow(); try { api.startMeeting({ title: "Meeting" }); } catch (e) { emit("error", { message: e.message }); } }
     });
   } catch {}
-  emit("hotkeys", { speak: speakKey, meeting: meetKey });
+  const suggestKey = process.env.FRIDAY_HOTKEY_SUGGEST || "Alt+Shift+S";
+  try { globalShortcut.register(suggestKey, () => { const st = api.state().listening; if (st && st.mode === "meeting") emit("hotkey", { action: "suggest" }); }); } catch {}
+  emit("hotkeys", { speak: speakKey, meeting: meetKey, suggest: suggestKey });
+  startMeetingReminders();
+  startMailAutoSync();
 });
+
+// Keep mail and the calendar fresh while the app is open — only once you've
+// synced by hand at least once (so Outlook's own access prompt was answered).
+function startMailAutoSync() {
+  const every = Number(process.env.FRIDAY_MAIL_AUTOSYNC_MIN ?? 30);
+  if (!every || process.platform !== "win32") return;
+  let running = false;
+  const tick = async () => {
+    if (running) return;
+    let cache; try { cache = require("../src/work/outlook").load(); } catch {}
+    if (!cache) return;
+    running = true;
+    try { await api.mailSync(); emit("meeting", {}); } catch {} finally { running = false; }
+  };
+  setTimeout(tick, 15000);
+  setInterval(tick, every * 60000);
+}
+
+// A few minutes before each Outlook meeting: a notification with the brief.
+const reminded = new Set();
+function startMeetingReminders() {
+  const lead = (Number(process.env.FRIDAY_BRIEF_MINUTES) || 10) * 60000;
+  setInterval(() => {
+    let cache; try { cache = require("../src/work/outlook").load(); } catch { return; }
+    if (!cache || !Array.isArray(cache.calendar)) return;
+    const now = Date.now();
+    for (const ev of cache.calendar) {
+      const t = new Date(ev.start).getTime(), key = `${ev.subject}|${ev.start}`;
+      if (t - now > 0 && t - now <= lead && !reminded.has(key)) {
+        reminded.add(key);
+        emit("brief-due", { event: ev });
+        if (Notification.isSupported()) { const n = new Notification({ title: `In ${Math.round((t - now) / 60000)} min: ${ev.subject}`, body: "Friday has a brief ready — what's open with these people." }); n.on("click", () => { showWindow(); emit("open-brief", { event: ev }); }); n.show(); }
+      }
+    }
+  }, 60000);
+}
 
 app.on("second-instance", showWindow);
 app.on("before-quit", () => { quitting = true; try { api.stopListening({ analyse: false }); } catch {} });

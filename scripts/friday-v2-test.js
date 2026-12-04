@@ -322,7 +322,7 @@ const TODAY = "2026-12-04"; // a Friday
   const run = async (msg) => { out.length = 0; const ok = await commands.handle(language.normalizeCommand(msg), cap, ctx, io); return { ok, text: out.join("\n") }; };
   await t("cli: 'waiting on' and 'follow up with' track both ways with parsed dates", async () => {
     let r = await run("waiting on Neha for the signed SOW by Friday");
-    assert.ok(r.ok && /Neha owes you "the signed SOW" \(2026-12-11\)|Neha owes you "the signed SOW" \(\d{4}/.test(r.text), r.text);
+    assert.ok(r.ok && /Neha owes you "the signed SOW" \(Friday, 2026-12-11\)/.test(r.text), r.text);
     r = await run("chase Priya about the pricing deck by 12 Dec");
     assert.ok(/you owe Priya "the pricing deck"/.test(r.text), r.text);
     r = await run("mujhe kisse kya milna hai");
@@ -451,6 +451,77 @@ const TODAY = "2026-12-04"; // a Friday
       assert.strictEqual(a.added, 3); assert.strictEqual(b.added, 0); assert.strictEqual(b.updated, 1);
       assert.ok(records.listFollowUps({ status: "done" }).some((f) => f.what === "Seller Stories: Seller videos"));
     } finally { xr.readWorkbook = orig; }
+  });
+
+  // ── call audio + whisper ─────────────────────────────────────────────────
+  await t("whisper: noise lines dropped, timestamps stripped; not set up → clear message", async () => {
+    const W = require("../src/desktop/whisper");
+    assert.strictEqual(W.clean("[00:00:00.000 --> 00:00:04.000]  Haan, deck Monday tak bhej dunga.\n[BLANK_AUDIO]\n(music)\n Thank you."), "Haan, deck Monday tak bhej dunga.");
+    await assert.rejects(() => W.transcribeWav("x.wav", { env: {} }), /isn't set up/);
+    let args;
+    const out = await W.transcribeWav("a.wav", { env: { FRIDAY_WHISPER_BIN: "w", FRIDAY_WHISPER_MODEL: "m", FRIDAY_WHISPER_LANG: "hi" }, run: async (bin, a) => { args = a; return " नमस्ते "; } });
+    assert.strictEqual(out, "नमस्ते"); assert.ok(args.includes("hi") && args.includes("a.wav"));
+  });
+  await t("call audio: WAV header right; silence skipped; echo of the call on the mic removed; order kept", async () => {
+    const CA = require("../src/desktop/callAudio");
+    const pcm = new Int16Array(16000).map((_, i) => Math.round(Math.sin(i / 5) * 8000));
+    const w = CA.wav(pcm);
+    assert.strictEqual(w.toString("ascii", 0, 4), "RIFF"); assert.strictEqual(w.readUInt32LE(24), 16000); assert.strictEqual(w.length, 44 + 32000);
+    const got = [];
+    let clock = 0;
+    const m = CA.createMerger({ commit: (x) => got.push(`${x.speaker}: ${x.text}`), holdMs: 10, now: () => clock });
+    m.add({ channel: "me", speaker: "Manish", text: "please share the roundtable calendar today", start: 1000 }); // echo heard first on the mic
+    m.add({ channel: "them", speaker: "Them", text: "Manish please share the roundtable calendar today", start: 1200 });
+    m.add({ channel: "me", speaker: "Manish", text: "Haan, I will send it by evening", start: 9000 });
+    m.add({ channel: "them", speaker: "Them", text: "Great, thanks", start: 5000 });
+    clock = 100; m.flush();
+    assert.deepStrictEqual(got, ["Them: Manish please share the roundtable calendar today", "Them: Great, thanks", "Manish: Haan, I will send it by evening"]);
+    const dir = path.join(TMP, "audio-test");
+    const lines = []; const seen = [];
+    const tx = CA.createCallTranscriber({ dir, meName: "Manish", onText: (text, spk) => lines.push(`${spk}: ${text}`), transcribe: async (f) => { seen.push(path.basename(f)); await new Promise((r) => setTimeout(r, 5)); return f.includes("them") ? "When can you share it?" : "By Friday."; } });
+    assert.strictEqual(tx.addChunk({ channel: "me", pcm: new Int16Array(16000), sampleRate: 16000 }), false, "silence skipped");
+    tx.addChunk({ channel: "them", pcm, sampleRate: 16000, start: 1 }); tx.addChunk({ channel: "me", pcm, sampleRate: 16000, start: 2 });
+    await tx.finish();
+    assert.deepStrictEqual(lines, ["Them: When can you share it?", "Manish: By Friday."]);
+    assert.strictEqual(fs.readdirSync(dir).length, 0, "audio deleted after transcription");
+    assert.strictEqual(seen.length, 2);
+  });
+  await t("live help: 'What should I say?' sends the last 45 s as the moment, earlier as background, plus brief and notes", async () => {
+    process.env.FRIDAY_ME_NAME = "Manish";
+    const appApi = require("../src/friday/appApi");
+    let onText; const listen = { kind: "call", startContinuous(o) { onText = o.onText; setTimeout(() => o.onReady({ me: true, them: true }), 1); return { stop() {}, finish: async () => {}, done: new Promise(() => {}) }; } };
+    const events = [];
+    const api = appApi.createAppApi({ cap: {}, emit: (e, d) => events.push([e, d]), listenImpl: listen });
+    await assert.rejects(() => api.suggest(), /start recording/);
+    api.startMeeting({ title: "Vriddhi sync", brief: "Deepa owes Manish: venue list" });
+    const realNow = Date.now; let fake = realNow();
+    Date.now = () => fake;
+    onText("We covered the seller videos.", "Them");
+    fake += 120000;
+    onText("Manish, can you confirm the roundtable date?", "Them");
+    assert.ok(events.some(([e]) => e === "question"), "question for Manish flagged");
+    api.setNotes("Do not commit to a date before checking with Parul.");
+    let sent;
+    llm._setFetch(async (_u, o) => { sent = JSON.parse(o.body); return { ok: true, status: 200, text: async () => JSON.stringify({ message: { content: JSON.stringify({ say: "Let me confirm with Parul and get back today.", points: ["Proposed: 16 Dec online"] }) } }) }; });
+    const r = await api.suggest();
+    Date.now = realNow;
+    assert.ok(/confirm with Parul/.test(r.say) && r.points.length === 1);
+    const user = sent.messages[1].content;
+    assert.ok(/THE MOMENT[\s\S]*roundtable date/.test(user) && /EARLIER[\s\S]*seller videos/.test(user) && !/THE MOMENT[\s\S]*seller videos/.test(user));
+    assert.ok(/BRIEF[\s\S]*venue list/.test(user) && /NOTES[\s\S]*Parul/.test(user));
+    await api.stopListening({ analyse: false });
+  });
+  await t("brief: attendees from the invite → what you owe them, what they owe you, last meeting", () => {
+    process.env.FRIDAY_ME_NAME = "Manish";
+    records.addFollowUp({ direction: "theirs", who: "Deepa Rao", what: "venue shortlist", due: "Friday", workspace: "walmart-vriddhi" });
+    records.addFollowUp({ direction: "mine", who: "Deepa Rao", what: "roundtable calendar", due: "Immediate", workspace: "walmart-vriddhi" });
+    const api = require("../src/friday/appApi").createAppApi({ cap: {} });
+    const b = api.brief({ subject: "Vriddhi roundtable planning", start: new Date().toISOString(), required: "Manish Mishra; Deepa Rao", optional: "" });
+    const d = b.people.find((p) => p.name === "Deepa Rao");
+    assert.ok(d.theyOwe.some((f) => f.what === "venue shortlist") && d.iOwe.some((f) => f.what === "roundtable calendar"));
+    assert.ok(!b.people.some((p) => /Manish/.test(p.name)), "you're not in your own brief");
+    assert.ok(/Deepa Rao owes Manish: venue shortlist/.test(b.text) && /owe Deepa Rao: roundtable calendar \(Immediate\)/.test(b.text));
+    process.env.FRIDAY_ME_NAME = "Krish";
   });
 
   // ── UI server is local-only ──────────────────────────────────────────────

@@ -130,6 +130,7 @@ function parse(text, { today, minRows = 2 } = {}) {
       owners: splitOwners(r.owner),
       owedTo: owedToFrom(r.what) || undefined,
       due: tl.due || undefined,
+      dueEnd: tl.end || undefined,
       timeline: tl.label || undefined,
       timelineKind: tl.kind,
       status: r.status || undefined,

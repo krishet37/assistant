@@ -20,7 +20,11 @@ const ws = require("./workspaces");
 
 const unquote = (s) => String(s || "").trim().replace(/^["']|["']$/g, "");
 const short = (id) => String(id).slice(-6);
-const due = (f) => (f.due ? ` (${f.when === "overdue" ? "OVERDUE " : ""}${String(f.due).slice(0, 10)})` : f.dueText ? ` (${f.dueText})` : "");
+const due = (f) => {
+  const late = f.when === "overdue" && f.timelineKind !== "ongoing" ? "LATE " : "";
+  if (f.timeline) return ` (${late}${f.timeline}${f.due && !/\d/.test(f.timeline) && f.timelineKind !== "immediate" ? `, ${String(f.due).slice(0, 10)}` : ""})`;
+  return f.due ? ` (${late}${String(f.due).slice(0, 10)})` : f.dueText ? ` (${f.dueText})` : "";
+};
 
 // last mail lists shown, so "draft reply 2" / "track 3" refer to what you saw
 const session = { needsReply: [], waitingOn: [] };
@@ -78,7 +82,7 @@ async function handle(message, cap, ctx, io) {
   if ((m = message.match(/^(?:hear|listen to|record)(?: a| the| my)? (?:meeting|call|lecture)(?:\s+(.+))?$/i))) {
     return hearMeeting(cap, ctx, io, (m[1] || "").replace(/\b\d+\s*min(ute)?s?\b/i, "").trim() || "meeting");
   }
-  if ((m = message.match(/^minutes\s+(.+)$/is)) || /^(meeting minutes|summari[sz]e (this|the) meeting)\b/i.test(low)) {
+  if ((m = message.match(/^(?:minutes|import)\s+(.+)$/is)) || /^(meeting minutes|summari[sz]e (this|the) meeting)\b/i.test(low)) {
     if (needModel()) return true;
     let arg = m ? m[1].trim() : message.replace(/^(meeting minutes|summari[sz]e (this|the) meeting)\s*/i, "");
     let text = arg, title = "meeting", source = "pasted transcript", saved;
@@ -87,6 +91,10 @@ async function handle(message, cap, ctx, io) {
       const hit = transcripts.list({ limit: 200 }).find((x) => x.id.endsWith(rec[1]) || x.id.startsWith(rec[1]));
       if (!hit) { meta(`no recording '${rec[1]}' — type "recordings" to see them`); return true; }
       text = transcripts.read(hit.id); title = hit.title; source = "recording"; saved = { id: hit.id, file: path.join(transcripts.root(), hit.id, "transcript.txt") };
+    } else if (fs.existsSync(unquote(arg)) && /\.(xlsx|xlsm)$/i.test(unquote(arg))) {
+      const r = require("../work/trackerImport").importFile(unquote(arg), { workspace: ws.current() });
+      say(`tracker imported into ${ws.name(ws.current())}: ${r.added} new, ${r.updated} updated, ${r.unchanged} unchanged (${r.sheets.join(", ")}).`);
+      return true;
     } else if (fs.existsSync(unquote(arg))) {
       const file = unquote(arg);
       text = transcripts.readTranscriptFile(file); title = path.basename(file, path.extname(file)); source = `file ${path.basename(file)}`;

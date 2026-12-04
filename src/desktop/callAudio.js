@@ -1,0 +1,127 @@
+// Both sides of a call → one transcript with speaker labels.
+//
+// The app records two streams (src: ui/audio-capture.*):
+//   "me"   — your microphone
+//   "them" — what the PC is playing (the Teams/Zoom/Meet call), via Windows loopback
+// Each stream arrives as silence-aware chunks of 16 kHz mono PCM. This module:
+//   • turns a chunk into a WAV file and transcribes it with whisper.cpp
+//   • labels lines "<your name>:" / "Them:"
+//   • drops your mic's copy of the call when you're on speakers (the mic hears
+//     the call too — an echo line that matches what "them" said is removed)
+//   • keeps everything in time order, one chunk at a time, so a slow PC queues
+//     instead of losing audio
+// Audio files are deleted after transcription unless FRIDAY_KEEP_AUDIO=1.
+
+const fs = require("fs");
+const path = require("path");
+
+// 16-bit PCM mono -> WAV file bytes.
+function wav(int16, sampleRate = 16000) {
+  const data = Buffer.from(int16.buffer, int16.byteOffset, int16.byteLength);
+  const h = Buffer.alloc(44);
+  h.write("RIFF", 0); h.writeUInt32LE(36 + data.length, 4); h.write("WAVE", 8);
+  h.write("fmt ", 12); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22);
+  h.writeUInt32LE(sampleRate, 24); h.writeUInt32LE(sampleRate * 2, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34);
+  h.write("data", 36); h.writeUInt32LE(data.length, 40);
+  return Buffer.concat([h, data]);
+}
+
+function rms(int16) {
+  let s = 0;
+  for (let i = 0; i < int16.length; i++) s += (int16[i] / 32768) ** 2;
+  return Math.sqrt(s / Math.max(1, int16.length));
+}
+
+const words = (s) => new Set(String(s).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []);
+// How much of the shorter line is in the longer one. Lines under 4 words never
+// count as an echo — "Yes", "Okay sure" are real replies, not the call leaking in.
+function overlap(a, b) {
+  const A = words(a), B = words(b);
+  if (Math.min(A.size, B.size) < 4) return 0;
+  let n = 0; for (const w of A) if (B.has(w)) n++;
+  return n / Math.min(A.size, B.size);
+}
+
+// Merger: holds each transcribed line briefly so a mic line can be compared
+// with the call audio from the same moment before it's committed.
+function createMerger({ commit, holdMs = 12000, now = () => Date.now() }) {
+  const pending = []; // { speaker, channel, text, start, end, ready }
+  function add(line) {
+    if (!line.text) return;
+    if (line.channel === "me") {
+      const echo = pending.concat(recent).some((x) => x.channel === "them" && Math.abs(x.start - line.start) < 35000 && overlap(x.text, line.text) >= 0.6);
+      if (echo) return;
+    } else {
+      for (let i = pending.length - 1; i >= 0; i--) {
+        const x = pending[i];
+        if (x.channel === "me" && Math.abs(x.start - line.start) < 35000 && overlap(x.text, line.text) >= 0.6) pending.splice(i, 1);
+      }
+    }
+    pending.push({ ...line, ready: now() + holdMs });
+    pending.sort((a, b) => a.start - b.start);
+    flush(false);
+  }
+  const recent = [];
+  function flush(all) {
+    while (pending.length && (all || pending[0].ready <= now())) {
+      const x = pending.shift();
+      recent.push(x); if (recent.length > 20) recent.shift();
+      commit(x);
+    }
+  }
+  return { add, flush: () => flush(true), tick: () => flush(false), size: () => pending.length };
+}
+
+// The live pipeline used by the app while a meeting is recorded.
+function createCallTranscriber({ dir, onText, onState = () => {}, meName = "Me", transcribe = require("./whisper").transcribeWav, keepAudio = process.env.FRIDAY_KEEP_AUDIO === "1", minRms = 0.006 }) {
+  fs.mkdirSync(dir, { recursive: true });
+  const queue = [];
+  let busy = false, stopped = false, seq = 0, failures = 0;
+  const merger = createMerger({ commit: (x) => onText(x.text, x.speaker, x) });
+  const ticker = setInterval(() => merger.tick(), 2000);
+
+  async function work() {
+    if (busy) return;
+    busy = true;
+    while (queue.length) {
+      const job = queue.shift();
+      onState({ queued: queue.length });
+      try {
+        const text = await transcribe(job.file);
+        failures = 0;
+        if (text) merger.add({ channel: job.channel, speaker: job.channel === "me" ? meName : "Them", text, start: job.start, end: job.end });
+      } catch (e) {
+        failures++;
+        onState({ error: e.message });
+      } finally {
+        if (!keepAudio) { try { fs.unlinkSync(job.file); } catch {} }
+      }
+    }
+    busy = false;
+  }
+
+  return {
+    // chunk = { channel: "me"|"them", pcm: Int16Array, sampleRate, start, end }
+    addChunk(chunk) {
+      if (stopped) return false;
+      const pcm = chunk.pcm instanceof Int16Array ? chunk.pcm : new Int16Array(chunk.pcm);
+      if (pcm.length < (chunk.sampleRate || 16000) * 0.8 || rms(pcm) < minRms) return false; // silence: skip (whisper invents text on silence)
+      const file = path.join(dir, `${String(++seq).padStart(5, "0")}-${chunk.channel}.wav`);
+      fs.writeFileSync(file, wav(pcm, chunk.sampleRate || 16000));
+      queue.push({ file, channel: chunk.channel, start: chunk.start || Date.now(), end: chunk.end || Date.now() });
+      work();
+      return true;
+    },
+    // Stop taking audio, finish what's queued, commit every line.
+    async finish() {
+      stopped = true;
+      while (busy || queue.length) await new Promise((r) => setTimeout(r, 200));
+      clearInterval(ticker);
+      merger.flush();
+      return { failures };
+    },
+    pending: () => queue.length + merger.size(),
+  };
+}
+
+module.exports = { wav, rms, overlap, createMerger, createCallTranscriber };

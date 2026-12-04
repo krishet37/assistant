@@ -333,7 +333,7 @@ function toFollowUps(a = {}) {
     const co = ownersOf(x.owner).filter((o) => !me(o));
     items.push({
       kind: "action", direction: dir, what: x.what, owner: dir === "mine" ? "me" : clean(x.owner), counterpart: dir === "theirs" ? "me" : clean(x.owedTo),
-      who: other(dir, x.owner, x.owedTo), with: dir === "mine" && co.length ? co.join(" & ") : null, due: x.due || null,
+      who: other(dir, x.owner, x.owedTo), with: dir === "mine" && co.length ? co.join(" & ") : null, due: x.due || null, dueEnd: x.dueEnd || null,
       timeline: x.timeline || null, timelineKind: x.timelineKind || null, done: !!x.done, status: x.status || null,
     });
   }

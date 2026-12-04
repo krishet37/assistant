@@ -35,6 +35,17 @@ dashboard that's open. Change names or keywords under `workspaces` in `data/prof
 - **Habits** and **Settings**.
 - A command bar takes anything else, typed or spoken.
 
+**Meetings, live.**
+- **Both sides of the call.** With Whisper set up (below), *Record meeting* captures your mic and what the PC is playing (the Teams/Zoom/Meet call). Lines are labelled with your name and "Them", and transcribed on this PC, Hindi included. Your mic's copy of the call (when you're on speakers) is removed. Without Whisper it falls back to your mic, English only.
+- **What should I say?** Press the button, Ctrl+Enter in the window, or Alt+Shift+S anywhere. Friday reads the last 45 seconds (with the few minutes before as background, plus the brief and your notes) and gives one line to say and up to two extra points. A question aimed at you ("Manish, can you…") is flagged on its own.
+- **Brief before the meeting.** Each of today's Outlook meetings has a *Brief* button showing what you owe the attendees, what they owe you, what was discussed last time and what's still open from it, and open mail with them. A reminder pops up 10 minutes before. *Record with this brief* gives the live help that context.
+
+**Set up Whisper (local speech-to-text, once).**
+1. Download whisper.cpp for Windows (`whisper-bin-x64.zip` from github.com/ggml-org/whisper.cpp/releases) and unzip it, e.g. to `C:\whisper`.
+2. Download a model into the same folder: `ggml-large-v3-turbo-q5_0.bin` (best for Hindi/Hinglish, ~550 MB) or `ggml-small.bin` (faster).
+3. In `.env`: `FRIDAY_WHISPER_BIN=C:\whisper\whisper-cli.exe`, `FRIDAY_WHISPER_MODEL=C:\whisper\ggml-large-v3-turbo-q5_0.bin`, and `FRIDAY_WHISPER_LANG=auto` (or `hi` / `en`).
+   Settings → Meeting audio shows whether it's working.
+
 **The microphone is off unless you turn it on**: *Record meeting* (Alt+Shift+M) or
 *Speak* (Alt+Shift+F) for one command. While it's on, a red bar runs across the window
 and the tray icon turns red. Nothing else in the app is red. Closing the window keeps
