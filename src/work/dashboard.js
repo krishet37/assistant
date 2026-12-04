@@ -8,7 +8,6 @@
 //
 // Built only from local data (follow-ups, the Outlook cache, meeting records,
 // habits). Self-contained HTML — no internet, no fonts or scripts from anywhere.
-// Labels in English, Hindi or Hinglish (FRIDAY_LANG / "language hinglish").
 // Served at http://127.0.0.1:4917/dashboard by `npm run island`, or written to
 // <data>/dashboard.html by the "dashboard" command.
 
@@ -18,8 +17,6 @@ const language = require("../friday/language");
 
 const L = {
   en: { moreMail: "more mails need a reply — say \"mail needs reply\" in Friday", title: "Friday — your day", iOwe: "You owe", owedToMe: "Owed to you", toAnswer: "Mails to answer", waiting: "Waiting on replies", meetings: "Meetings today", overdue: "overdue", due: "due", from: "from", waitingDays: "waiting {n}d", ago: "{n}h ago", today: "Today", upcoming: "Coming up", recent: "Recent meetings", mailFlow: "Mail in vs out — last 14 days", received: "Received", sent: "Sent", topFrom: "You hear most from", topTo: "You write most to", habits: "Habits Friday noticed", nothingOwe: "Nothing you owe right now.", nothingOwed: "Nobody owes you anything right now.", noCal: "No meetings.", noMail: "Mail not synced yet — say \"mail sync\" in Friday.", synced: "Mail synced", replySpeed: "you usually reply in ~{n}h", unread: "unread", unassigned: "No owner yet", newHabit: "say \"habits\" in Friday to approve", cc: "cc" },
-  hi: { moreMail: "और मेल जवाब का इंतज़ार कर रहे हैं — Friday में \"mail needs reply\" लिखें", title: "Friday — आपका दिन", iOwe: "आपको करना है", owedToMe: "आपको मिलना है", toAnswer: "जवाब देने वाले मेल", waiting: "जवाब का इंतज़ार", meetings: "आज की मीटिंग", overdue: "देर हो गई", due: "तक", from: "से", waitingDays: "{n} दिन से इंतज़ार", ago: "{n} घंटे पहले", today: "आज", upcoming: "आगे", recent: "हाल की मीटिंग", mailFlow: "आए और भेजे मेल — पिछले 14 दिन", received: "आए", sent: "भेजे", topFrom: "सबसे ज़्यादा मेल इनसे आते हैं", topTo: "आप सबसे ज़्यादा इन्हें लिखते हैं", habits: "Friday ने ये आदतें देखीं", nothingOwe: "अभी आपको कुछ नहीं करना है।", nothingOwed: "अभी किसी पर आपका कुछ बाकी नहीं।", noCal: "कोई मीटिंग नहीं।", noMail: "मेल अभी सिंक नहीं हुए — Friday में \"mail sync\" लिखें।", synced: "मेल सिंक", replySpeed: "आप आमतौर पर ~{n} घंटे में जवाब देते हैं", unread: "बिना पढ़े", unassigned: "किसी को नहीं सौंपा", newHabit: "मंज़ूरी के लिए Friday में \"habits\" लिखें", cc: "cc" },
-  hinglish: { moreMail: "aur mails reply ka wait kar rahe hain — Friday mein \"mail needs reply\" likho", title: "Friday — aapka din", iOwe: "Aapko karna hai", owedToMe: "Aapko milna hai", toAnswer: "Reply karne wale mails", waiting: "Reply ka wait", meetings: "Aaj ki meetings", overdue: "late ho gaya", due: "tak", from: "se", waitingDays: "{n} din se wait", ago: "{n}h pehle", today: "Aaj", upcoming: "Aage", recent: "Recent meetings", mailFlow: "Mail aaye vs bheje — last 14 din", received: "Aaye", sent: "Bheje", topFrom: "Sabse zyada mail inse", topTo: "Aap sabse zyada inko likhte ho", habits: "Friday ne ye habits notice ki", nothingOwe: "Abhi aapko kuch nahi karna.", nothingOwed: "Abhi kisi pe aapka kuch baaki nahi.", noCal: "Koi meeting nahi.", noMail: "Mail abhi sync nahi hue — Friday mein \"mail sync\" likho.", synced: "Mail sync", replySpeed: "aap usually ~{n}h mein reply karte ho", unread: "unread", unassigned: "Kisi ko assign nahi", newHabit: "approve karne ke liye Friday mein \"habits\" likho", cc: "cc" },
 };
 
 function build({ now = new Date(), cache, me } = {}) {
@@ -53,7 +50,10 @@ const t = (lang, key, n) => String((L[lang] || L.en)[key] || L.en[key]).replace(
 const time = (iso) => { const d = new Date(iso); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
 const day = (iso) => String(iso || "").slice(0, 10);
 
-function renderHtml(model, { lang = language.preference() === "auto" ? "en" : language.preference() } = {}) {
+// The dashboard is always in English. (FRIDAY_LANG changes what Friday writes —
+// summaries, replies, drafts — not its own screens.)
+function renderHtml(model) {
+  const lang = "en";
   const tt = (k, n) => esc(t(lang, k, n));
   const k = model.kpi;
   const kpi = (label, value, sub, tone) => `<div class="kpi ${tone || ""}"><div class="kv">${value == null ? "–" : value}</div><div class="kl">${label}</div>${sub ? `<div class="ks">${sub}</div>` : ""}</div>`;
@@ -130,7 +130,7 @@ ${model.habits.length ? `<h2 style="margin-top:14px">${tt("habits")}</h2><ul cla
 
 function writeFile({ lang } = {}) {
   const file = require("../friday/paths").dataPath("dashboard.html");
-  require("fs").writeFileSync(file, renderHtml(build(), lang ? { lang } : {}));
+  require("fs").writeFileSync(file, renderHtml(build()));
   return file;
 }
 

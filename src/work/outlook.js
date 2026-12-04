@@ -17,7 +17,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { execFileSync } = require("child_process");
+const { execFile } = require("child_process");
 const { dataPath, readJson, writeJson } = require("../friday/paths");
 const { loggedGate } = require("../safety/gateLog");
 
@@ -99,20 +99,25 @@ $d.Save()
 `;
 
 // Runs a script with its arguments in a temp JSON file (path via env var).
+// Asynchronous, so the app window never freezes while Outlook is read.
 function runPs(script, args, { timeoutMs = 180000 } = {}) {
-  if (process.platform !== "win32") throw new Error("Outlook integration needs Windows with classic Outlook installed.");
+  if (process.platform !== "win32") return Promise.reject(new Error("Outlook integration needs Windows with classic Outlook installed."));
   const tmp = path.join(os.tmpdir(), `friday-ps-${process.pid}-${Date.now()}.json`);
   fs.writeFileSync(tmp, JSON.stringify(args), { encoding: "utf8", mode: 0o600 });
-  try {
-    const out = execFileSync("powershell", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script], {
-      timeout: timeoutMs, windowsHide: true, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, FRIDAY_PS_ARGS: tmp },
-    }).toString("utf8").replace(/^﻿/, "");
-    return JSON.parse(out.trim().split(/\r?\n/).pop());
-  } catch (e) {
-    const msg = String((e.stderr && e.stderr.toString()) || e.message || e);
-    if (/80040154|Class not registered|ComObject/i.test(msg)) throw new Error("couldn't open Outlook — Friday needs classic Outlook (not 'new Outlook') installed and signed in.");
-    throw new Error("Outlook didn't answer: " + msg.split(/\r?\n/).filter(Boolean).slice(-2).join(" ").slice(0, 240));
-  } finally { try { fs.unlinkSync(tmp); } catch {} }
+  return new Promise((resolve, reject) => {
+    execFile("powershell", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script], {
+      timeout: timeoutMs, windowsHide: true, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, FRIDAY_PS_ARGS: tmp }, encoding: "utf8",
+    }, (err, stdout, stderr) => {
+      try { fs.unlinkSync(tmp); } catch {}
+      if (err) {
+        const msg = String(stderr || err.message || err);
+        if (/80040154|Class not registered|ComObject/i.test(msg)) return reject(new Error("couldn't open Outlook — Friday needs classic Outlook (not 'new Outlook') installed and signed in."));
+        return reject(new Error("Outlook didn't answer: " + msg.split(/\r?\n/).filter(Boolean).slice(-2).join(" ").slice(0, 240)));
+      }
+      try { resolve(JSON.parse(String(stdout).replace(/^\uFEFF/, "").trim().split(/\r?\n/).pop())); }
+      catch (e) { reject(new Error("Outlook returned something Friday couldn't read: " + e.message)); }
+    });
+  });
 }
 
 const arr = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]);
@@ -125,8 +130,8 @@ function normalizeMsg(m, dir) {
 }
 
 // sync({ days, max, calDays, run }) -> the cache. `run` is injectable for tests.
-function sync({ days = Number(process.env.FRIDAY_MAIL_DAYS) || 14, max = Number(process.env.FRIDAY_MAIL_MAX) || 400, calDays = 7, run = runPs } = {}) {
-  const raw = run(SYNC_SCRIPT, { days, max, calDays });
+async function sync({ days = Number(process.env.FRIDAY_MAIL_DAYS) || 14, max = Number(process.env.FRIDAY_MAIL_MAX) || 400, calDays = 7, run = runPs } = {}) {
+  const raw = await run(SYNC_SCRIPT, { days, max, calDays });
   const cache = {
     me: String(raw.me || "").toLowerCase(), meName: raw.meName || "", syncedAt: raw.syncedAt || new Date().toISOString(), days,
     inbox: arr(raw.inbox).map((m) => normalizeMsg(m, "in")),
@@ -158,7 +163,7 @@ async function createDraft({ to = "", cc = "", subject = "", body = "", replyTo 
   const gate = loggedGate("mail_draft", approve);
   const what = replyTo ? `save a reply draft in Outlook: "${subject || "(reply)"}"` : `save a draft in Outlook to ${to}: "${subject}"`;
   if (!(await gate({ action: what, what }))) return { ok: false, declined: true };
-  const r = run(DRAFT_SCRIPT, { to, cc, subject, html: toHtml(body), replyTo, replyAll });
+  const r = await run(DRAFT_SCRIPT, { to, cc, subject, html: toHtml(body), replyTo, replyAll });
   return { ok: !!r.ok, id: r.id, subject: r.subject, note: "saved in Outlook → Drafts. Friday never sends — review and send it yourself." };
 }
 

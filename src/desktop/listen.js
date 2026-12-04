@@ -109,4 +109,17 @@ function startContinuous({ onText = () => {}, onReady = () => {}, culture = proc
   return { stop() { stopped = true; try { child && child.kill(); } catch {} }, done };
 }
 
-module.exports = { listen, transcribe, startContinuous, SCRIPT, CONT_SCRIPT };
+// One spoken command, without blocking: starts the engine, returns the first
+// phrase heard (or "" after timeoutSec), then stops. Used by the app's
+// "Speak" button — the mic is only on between the click and the answer.
+function listenOnce({ timeoutSec = 12, spawnFn, onReady } = {}) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (text) => { if (done) return; done = true; clearTimeout(timer); h.stop(); resolve(text); };
+    const h = startContinuous({ spawnFn, onReady, onText: (t) => finish(t) });
+    const timer = setTimeout(() => finish(""), timeoutSec * 1000);
+    h.done.then((r) => { if (!r.ok) finish(""); });
+  });
+}
+
+module.exports = { listen, listenOnce, transcribe, startContinuous, SCRIPT, CONT_SCRIPT };

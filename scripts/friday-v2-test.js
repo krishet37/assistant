@@ -219,8 +219,8 @@ const TODAY = "2026-12-04"; // a Friday
     ],
     calendar: [{ subject: "Walmart sync", start: "2026-12-04T15:00:00", end: "2026-12-04T16:00:00", location: "Teams" }],
   };
-  await t("outlook: sync normalizes, caches locally and learns your address", () => {
-    const c = outlook.sync({ run: () => RAW });
+  await t("outlook: sync normalizes, caches locally and learns your address", async () => {
+    const c = await outlook.sync({ run: async () => RAW });
     assert.strictEqual(c.inbox.length, 4); assert.strictEqual(c.sent.length, 3);
     assert.ok(fs.existsSync(outlook.cacheFile()) && outlook.cacheFile().startsWith(TMP));
     assert.ok(profile.me().emails.includes("krish@acme.com"));
@@ -303,12 +303,14 @@ const TODAY = "2026-12-04"; // a Friday
   });
 
   // ── dashboard ────────────────────────────────────────────────────────────
-  await t("dashboard: built from follow-ups + mail, in English and Hinglish, self-contained", () => {
+  await t("dashboard: built from follow-ups + mail, always in English, self-contained", () => {
     const html = dashboard.renderHtml(dashboard.build({ now }), { lang: "en" });
     assert.ok(/You owe/.test(html) && /Owed to you/.test(html) && /Pricing deck/.test(html) && /Legal Team/.test(html) && /Walmart sync/.test(html));
     assert.ok(!/<script|https?:\/\//.test(html), "no scripts or external resources");
-    const hl = dashboard.renderHtml(dashboard.build({ now }), { lang: "hinglish" });
-    assert.ok(/Aapko milna hai/.test(hl));
+    process.env.FRIDAY_LANG = "hinglish";
+    const hl = dashboard.renderHtml(dashboard.build({ now }));
+    delete process.env.FRIDAY_LANG;
+    assert.ok(/Owed to you/.test(hl) && !/Aapko/.test(hl), "labels stay English whatever the writing language");
     assert.ok(!/<b>Q3/.test(dashboard.renderHtml({ ...dashboard.build({ now }), mine: [{ id: "fu_x", what: "<b>Q3", when: "undated", sourceTitle: "" }] })), "escaped");
   });
 
@@ -339,6 +341,51 @@ const TODAY = "2026-12-04"; // a Friday
   await t("cli: file commands ask first and report backups", async () => {
     const r = await run(`edit ${DOC}: replace "Priya" with "Neha"`);
     assert.ok(/nothing changed/.test(r.text), "declined because confirm() said no");
+  });
+
+  // ── desktop app API (no Electron) ────────────────────────────────────────
+  await t("app: the mic is off until you press Record, and Stop saves + analyses the transcript", async () => {
+    const appApi = require("../src/friday/appApi");
+    const events = [];
+    let started = 0, stopped = 0, onText;
+    const fakeListen = {
+      startContinuous(o) { started++; onText = o.onText; let res; const done = new Promise((r) => (res = r)); setTimeout(() => o.onReady(), 1); return { stop() { stopped++; res({ ok: true }); }, done }; },
+      listenOnce: async () => "kya pending hai",
+    };
+    const api = appApi.createAppApi({ cap: { meetingExtras: require("../src/work/meetingExtras"), mail: {} }, emit: (e, d) => events.push([e, d]), listenImpl: fakeListen });
+    assert.strictEqual(api.state().listening, null);
+    assert.strictEqual(started, 0, "nothing listens at start");
+    api.startMeeting({ title: "Acme sync" });
+    assert.throws(() => api.startMeeting({ title: "again" }), /already listening/);
+    onText("Priya: Krish, send the SOW by Friday please"); onText("Krish: haan main bhej dunga Friday tak");
+    assert.strictEqual(api.state().listening.mode, "meeting");
+    let n = 0;
+    llm._setFetch(async () => { n++; return { ok: true, status: 200, text: async () => JSON.stringify({ message: { content: JSON.stringify({ title: "Acme sync", summary: "SOW timing.", actionItems: [{ what: "Send the SOW", owner: "me", owedTo: "Priya", due: "2026-12-11" }], notifications: [] }) } }) }; });
+    const r = await api.stopListening();
+    assert.strictEqual(stopped, 1); assert.strictEqual(api.state().listening, null);
+    assert.ok(r.analysed && r.recordId);
+    assert.ok(events.some(([e, d]) => e === "listen" && d.state === "stopped"));
+    const m = api.meeting(r.recordId);
+    assert.ok(m.items.some((f) => f.direction === "mine" && /SOW/.test(f.what)));
+    assert.ok(fs.readFileSync(m.transcriptPath, "utf8").includes("haan main bhej dunga"));
+    const spoken = await api.speakCommand();
+    assert.strictEqual(spoken.text, "kya pending hai"); assert.strictEqual(api.state().listening, null, "mic off again after one command");
+  });
+  await t("app: home, ledger add/done, command bar and file edit through the API", async () => {
+    const api = require("../src/friday/appApi").createAppApi({ cap: { contacts: require("../src/work/contacts"), meetingExtras: require("../src/work/meetingExtras"), mail: {}, habits, dashboard }, approve: async () => false });
+    const added = api.addItem({ direction: "theirs", who: "Zoya", what: "signed NDA", due: "kal" });
+    assert.ok(added.item.due && !added.dateNotUnderstood);
+    const home = api.home();
+    assert.ok(home.lena.some((f) => f.who === "Zoya") && Array.isArray(home.dena));
+    api.done(added.item.id);
+    assert.ok(!api.ledger().lena.some((f) => f.who === "Zoya"));
+    const out = await api.command("mujhe kisse kya milna hai");
+    assert.ok(out.lines.some((l) => /Owed to you/.test(l.text)), JSON.stringify(out));
+    const f = path.join(process.env.FRIDAY_FILE_ROOTS, "plan.txt"); fs.writeFileSync(f, "Owner: Priya\n");
+    assert.ok(/Neha/.test(api.previewEdit(f, { op: "replace", find: "Priya", with: "Neha" }).diff));
+    const ap = await api.applyEdit(f, { op: "replace", find: "Priya", with: "Neha" }, { keepBackup: true });
+    assert.ok(ap.backupId && /Neha/.test(fs.readFileSync(f, "utf8")));
+    assert.ok(api.backups().some((b) => b.id === ap.backupId));
   });
 
   // ── UI server is local-only ──────────────────────────────────────────────

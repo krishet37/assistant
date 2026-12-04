@@ -1,0 +1,509 @@
+// Friday — the window. Talks to the app only through window.friday (preload).
+// All text is inserted with textContent (never innerHTML), so mail subjects,
+// transcripts and file contents can't inject markup.
+"use strict";
+const F = window.friday;
+
+// ── labels (the app itself is always in English; your language setting
+//    controls what Friday WRITES: summaries, replies, drafts) ──────────────
+const T = {
+  en: {
+    "nav.home": "Today", "nav.meetings": "Meetings", "nav.ledger": "Ledger", "nav.mail": "Mail", "nav.files": "Files", "nav.habits": "Habits", "nav.settings": "Settings",
+    "mic.speak": "Speak", "mic.record": "Record meeting", "mic.stop": "Stop", "mic.listening": "Listening for your command…", "mic.recording": "Recording", "mic.heardNothing": "Didn't catch that.",
+    "cmd.run": "Ask", "cmd.ph": "Ask Friday, or type a command — e.g. waiting on Rahul for the invoice by Friday",
+    "approve.title": "Friday wants to", "approve.no": "Don't allow", "approve.yes": "Allow",
+    "greet.morning": "Good morning", "greet.afternoon": "Good afternoon", "greet.evening": "Good evening",
+    "dena": "You owe", "dena.gloss": "what you have to do", "lena": "Owed to you", "lena.gloss": "what others have to do for you", "late": "late", "noowner": "No owner yet:",
+    "empty.dena": "Nothing you owe. Record or import a meeting and your action items land here.", "empty.lena": "Nobody owes you anything right now.",
+    "done": "Done", "chase": "Chase", "reopen": "Reopen", "today": "Today", "nomeet": "No meetings on your calendar today.", "record": "Record",
+    "needreply": "Waiting on your reply", "waiting": "You're waiting on", "sync": "Sync mail", "synced": "synced", "draftreply": "Draft reply", "track": "Track",
+    "nomail": "Mail isn't synced yet. Friday reads classic Outlook on this PC — nothing leaves it.", "allclear": "No mail is waiting on you.",
+    "noticed": "Friday noticed a habit", "allow": "Yes, offer it", "no": "No", "interrupted": "A recording was interrupted — its transcript is saved.", "summarise": "Summarise it",
+    "m.record": "Record a meeting", "m.import": "Import transcript file", "m.paste": "Paste transcript", "m.none": "No meetings yet. Record one, or import the transcript Teams or Zoom saves (.vtt / .docx).",
+    "m.youowe": "You owe", "m.owedtoyou": "Owed to you", "m.others": "Between others", "m.unassigned": "No owner yet", "m.decisions": "Decisions", "m.inform": "Who to tell",
+    "m.drafts": "Draft messages to tell them", "m.recap": "Email the recap", "m.cal": "Add dates to calendar", "m.transcript": "Open transcript", "m.offer": "You usually do this after these meetings:", "m.doit": "Do it now",
+    "tile.add": "Add to ledger", "tile.msgs": "Messages to send", "l.add": "Add", "l.iowe": "I owe them", "l.theyowe": "They owe me", "l.who": "Who", "l.what": "What", "l.by": "By when", "l.byph": "Friday, kal, 12 Dec…", "l.open": "Open", "l.closed": "Closed",
+    "mail.sync": "Sync mail", "mail.flow": "Mail in and out, last 14 days", "mail.in": "received", "mail.out": "sent", "mail.reply": "you usually reply in about {n} hours", "mail.from": "You hear most from", "mail.to": "You write most to",
+    "f.choose": "Choose a file", "f.replace": "Find and replace", "f.find": "Find", "f.with": "Replace with", "f.all": "Every match", "f.preview": "Preview change", "f.apply": "Apply change", "f.keep": "Keep a copy of the original",
+    "f.append": "Add text at the end", "f.open": "Open in its app", "f.delete": "Delete file", "f.backups": "Copies of originals", "f.restore": "Restore", "f.delcopy": "Delete copy", "f.none": "No copies yet. Friday makes one before every change.",
+    "h.intro": "Friday watches what you do after meetings. When something repeats, it asks whether to offer it next time — and still asks before doing it.", "h.none": "No habits yet. Friday needs to see the same thing after at least three meetings.", "h.stop": "Stop offering",
+    "s.you": "You", "s.name": "Your name", "s.emails": "Your email addresses", "s.lang": "Language for summaries, replies and drafts", "s.model": "AI model", "s.save": "Save", "s.saved": "Saved",
+    "s.ollamaOff": "Ollama isn't running. Install it from ollama.com, then run: ollama pull qwen3:8b", "s.keys": "Hotkeys", "s.data": "Everything Friday keeps is in its data folder on this PC.",
+    "copy": "Copy", "save.draft": "Save to Outlook drafts", "cancel": "Cancel", "close": "Close", "working": "Working…", "generate": "Write the draft", "intent": "What do you want to say? (optional)",
+  },
+};
+let lang = "en";
+const t = (k, n) => String(T.en[k] || k).replace("{n}", n);
+
+// ── tiny DOM helpers (text only) ─────────────────────────────────────────
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "text") el.textContent = v;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  return el;
+}
+const $ = (s) => document.querySelector(s);
+const view = $("#view");
+const toast = (msg) => { const el = $("#toast"); el.textContent = msg; el.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("show"), 4200); };
+const fmtDate = (iso) => { if (!iso) return ""; const d = new Date(String(iso).length === 10 ? iso + "T00:00:00" : iso); return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" }); };
+const ago = (hours) => (hours < 24 ? `${Math.max(1, Math.round(hours))}h` : `${Math.round(hours / 24)}d`);
+const fmtTime = (iso) => new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false });
+
+async function call(method, ...args) {
+  try { return await F.call(method, ...args); }
+  catch (e) { toast(String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "")); throw e; }
+}
+// run an action on a button: show a spinner, restore after
+async function busy(btn, fn) {
+  const old = [...btn.childNodes]; btn.disabled = true; btn.replaceChildren(h("span", { class: "busy" }), " ", t("working"));
+  try { return await fn(); } finally { btn.disabled = false; btn.replaceChildren(...old); }
+}
+
+// ── navigation ───────────────────────────────────────────────────────────
+let current = "home";
+const views = { home: renderHome, meetings: renderMeetings, ledger: renderLedger, mail: renderMail, files: renderFiles, habits: renderHabits, settings: renderSettings };
+function go(name, opts) {
+  if (name !== current) $("#convo").classList.remove("open");
+  current = name;
+  document.querySelectorAll(".rail button[data-view]").forEach((b) => b.setAttribute("aria-current", b.dataset.view === name ? "page" : "false"));
+  setTitle(t("nav." + (name === "home" ? "home" : name)), "");
+  view.replaceChildren();
+  Promise.resolve(views[name](opts)).catch(() => {});
+}
+function setTitle(main, sub) { $("#title").firstChild.textContent = main; $("#subtitle").textContent = sub || ""; }
+document.querySelectorAll(".rail button[data-view]").forEach((b) => b.addEventListener("click", () => go(b.dataset.view)));
+
+function applyLabels() {
+  document.documentElement.lang = lang === "hi" ? "hi" : "en";
+  document.querySelectorAll("[data-t]").forEach((el) => { el.textContent = t(el.dataset.t); });
+  $("#cmdInput").placeholder = t("cmd.ph");
+}
+
+// ── home: the ledger ─────────────────────────────────────────────────────
+function itemRow(f, side) {
+  const late = f.when === "overdue";
+  return h("li", {},
+    h("div", { class: "what", text: f.what }),
+    h("div", { class: "meta" },
+      f.who && side === "dena" && f.kind !== "notify" ? h("span", {}, "→ ", h("span", { class: "who", text: f.who })) : null,
+      f.who && side === "lena" ? h("span", { class: "who", text: f.who }) : null,
+      f.due ? h("span", { class: "when" + (late ? " is-late" : ""), text: (late ? t("late") + " · " : "") + fmtDate(f.due) }) : f.dueText ? h("span", { text: f.dueText }) : null,
+      f.sourceTitle && f.sourceTitle !== f.what && f.source === "meeting" ? h("span", { text: f.sourceTitle }) : null),
+    h("div", { class: "acts" },
+      side === "lena" ? h("button", { class: "btn small", onclick: (e) => chase(f, e.currentTarget), text: t("chase") }) : null,
+      h("button", { class: "btn small", onclick: async () => { await call("done", f.id); toast(`${t("done")}: ${f.what}`); refresh(); }, text: t("done") })));
+}
+
+async function renderHome() {
+  const [home, st] = await Promise.all([call("home"), call("state")]);
+  const name = st.me.name ? st.me.name.split(" ")[0] : "";
+  setTitle(`${t("greet." + home.greeting)}${name ? ", " + name : ""}`, new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" }));
+  const s = home.stats;
+  const parts = [];
+  view.append(h("p", { class: "summary" }, ...sentence(s, home)));
+
+  if (home.interrupted.length) view.append(h("div", { class: "notice" }, h("div", { text: t("interrupted") }),
+    h("div", { class: "row" }, ...home.interrupted.slice(0, 2).map((r) => h("button", { class: "btn small", onclick: (e) => busy(e.currentTarget, async () => { const x = await call("analyzeRecording", r.id); go("meetings", { select: x.recordId }); }), text: `${t("summarise")}: ${r.title}` })))));
+  for (const hb of home.habits) view.append(h("div", { class: "notice" }, h("div", {}, h("b", { text: t("noticed") + ": " }), hb.text),
+    h("div", { class: "row" }, h("button", { class: "btn small primary", onclick: async () => { await call("decideHabit", hb.id, true); refresh(); }, text: t("allow") }), h("button", { class: "btn small", onclick: async () => { await call("decideHabit", hb.id, false); refresh(); }, text: t("no") }))));
+
+  const side = (key, items, count, lateCount) => h("section", { class: `side ${key}`, "aria-label": t(key) },
+    h("header", {}, h("span", { class: "count", text: String(count) }), h("div", {}, h("div", { class: "name", text: t(key) }), h("div", { class: "gloss", text: t(key + ".gloss") })),
+      lateCount ? h("span", { class: "late", text: `${lateCount} ${t("late")}` }) : null),
+    items.length ? h("ul", { class: "rows" }, ...items.slice(0, 12).map((f) => itemRow(f, key))) : h("div", { class: "empty", text: t("empty." + key) }),
+    items.length > 12 ? h("button", { class: "btn ghost small", onclick: () => go("ledger"), text: `+${items.length - 12}` }) : null);
+  const ledger = h("div", { class: "ledger" },
+    side("dena", home.dena, s.iOwe, s.iOweOverdue), h("div", { class: "spine", "aria-hidden": "true" }), side("lena", home.lena, s.owedToMe, s.owedToMeOverdue),
+    home.unassigned.length ? h("div", { class: "noowner" }, h("span", { text: t("noowner") }), ...home.unassigned.slice(0, 6).map((f) => h("span", { class: "chip", text: f.what }))) : null);
+
+  const right = h("div", {});
+  const cal = home.mail && home.mail.calendar ? home.mail.calendar.today : [];
+  const now = Date.now();
+  right.append(h("section", { class: "panel" }, h("h2", {}, t("today")),
+    cal.length ? h("ul", { class: "day" }, ...cal.map((ev) => h("li", { class: new Date(ev.end || ev.start).getTime() < now ? "past" : "" },
+      h("span", { class: "t", text: fmtTime(ev.start) }), h("span", { class: "s", text: ev.subject }),
+      new Date(ev.end || ev.start).getTime() >= now ? h("button", { class: "btn small", title: t("m.record"), onclick: () => startMeeting(ev.subject), text: t("record") }) : h("span")))) : h("div", { class: "empty", text: home.mail ? t("nomeet") : t("nomail") })));
+  const mailPanel = h("section", { class: "panel" }, h("h2", {}, t("needreply"), home.mail ? h("span", { class: "right", text: `${t("synced")} ${fmtTime(home.mail.syncedAt)}` }) : null));
+  if (!home.mail) mailPanel.append(h("div", { class: "empty" }, t("nomail"), h("br"), h("button", { class: "btn primary", onclick: (e) => syncMail(e.currentTarget), text: t("sync") })));
+  else if (!home.mail.needsReply.length) mailPanel.append(h("div", { class: "empty", text: t("allclear") }));
+  else mailPanel.append(h("ul", { class: "mails" }, ...home.mail.needsReply.map((m) => h("li", {}, h("span", { class: "s", text: m.subject }),
+    h("span", { class: "m", text: `${m.from}${m.deadline ? " · " + fmtDate(m.deadline) : ""}` }), h("button", { class: "btn small a", onclick: () => replyComposer(m), text: t("draftreply") })))),
+    home.mail.needsReplyTotal > home.mail.needsReply.length ? h("button", { class: "btn ghost small", onclick: () => go("mail"), text: `+${home.mail.needsReplyTotal - home.mail.needsReply.length}` }) : null);
+  right.append(mailPanel);
+  if (home.mail && home.mail.waitingOn.length) right.append(h("section", { class: "panel" }, h("h2", {}, t("waiting")),
+    h("ul", { class: "mails" }, ...home.mail.waitingOn.map((m) => h("li", {}, h("span", { class: "s", text: `${m.who}: ${m.subject}` }), h("span", { class: "m", text: `${m.waitingDays}d` }), h("button", { class: "btn small a", onclick: async () => { await call("track", { id: m.id, kind: "waiting" }); toast(t("track") + " ✓"); refresh(); }, text: t("track") }))))));
+  const ico = (d) => { const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.setAttribute("viewBox", "0 0 24 24"); const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", d); svg.append(p); return svg; };
+  const last = home.meetings[0];
+  const shortcuts = h("section", { class: "shortcuts", "aria-label": "Shortcuts" },
+    h("button", { class: "tile", onclick: (e) => importTranscript(e.currentTarget) }, ico("M12 4v11M7 10l5 5 5-5M5 19h14"), h("span", { class: "tt", text: t("m.import") }), h("span", { class: "td", text: ".vtt · .docx · .txt" })),
+    h("button", { class: "tile", onclick: () => pasteTranscript() }, ico("M8 4h8v3H8zM6 6H5v15h14V6h-1M9 12h6M9 16h4"), h("span", { class: "tt", text: t("m.paste") }), h("span", { class: "td", text: "Teams · Zoom · notes" })),
+    h("button", { class: "tile", onclick: (e) => syncMail(e.currentTarget) }, ico("M3 6h18v12H3zM3 7l9 6 9-6"), h("span", { class: "tt", text: t("sync") }), h("span", { class: "td", text: "Outlook" })),
+    h("button", { class: "tile", onclick: () => go("ledger") }, ico("M12 5v14M5 12h14"), h("span", { class: "tt", text: t("tile.add") }), h("span", { class: "td", text: "You owe / owed to you" })),
+    last ? h("button", { class: "tile", onclick: () => go("meetings", { select: last.id }) }, ico("M4 6h16M4 12h10M4 18h7"), h("span", { class: "tt", text: t("tile.msgs") }), h("span", { class: "td", text: last.title })) : null,
+    h("button", { class: "tile", onclick: () => go("files") }, ico("M6 3h8l4 4v14H6zM14 3v4h4"), h("span", { class: "tt", text: t("f.choose") }), h("span", { class: "td", text: t("f.keep") })));
+  const recent = home.meetings.length ? h("section", { class: "panel" }, h("h2", {}, t("nav.meetings")),
+    h("ul", { class: "mails" }, ...home.meetings.map((m) => h("li", {}, h("span", { class: "s", text: m.title }), h("span", { class: "m", text: `${fmtDate(m.date)} — ${String(m.summary || "").slice(0, 120)}` }), h("button", { class: "btn small a", onclick: () => go("meetings", { select: m.id }), text: "Open" }))))) : null;
+  view.append(h("div", { class: "homegrid" }, h("div", {}, ledger, shortcuts, recent), right));
+}
+
+function sentence(s, home) {
+  const B = (x) => h("b", { text: String(x) });
+  const out = ["You owe ", B(s.iOwe), s.iOwe === 1 ? " thing" : " things", s.iOweOverdue ? [" (", B(s.iOweOverdue), " late)"] : "", ". ", B(s.owedToMe), s.owedToMe === 1 ? " is" : " are", " owed to you."];
+  if (home.mail) out.push(" ", B(home.mail.needsReplyTotal), home.mail.needsReplyTotal === 1 ? " mail wants" : " mails want", " a reply.");
+  return out.flat();
+}
+
+// ── meetings ─────────────────────────────────────────────────────────────
+async function renderMeetings(opts = {}) {
+  const data = await call("meetings");
+  view.append(h("div", { class: "bar" },
+    h("button", { class: "btn primary", onclick: () => askTitleAndRecord(), text: t("m.record") }),
+    h("button", { class: "btn", onclick: (e) => importTranscript(e.currentTarget), text: t("m.import") }),
+    h("button", { class: "btn", onclick: () => pasteTranscript(), text: t("m.paste") })));
+  if (!data.meetings.length) { view.append(h("div", { class: "empty", text: t("m.none") })); return; }
+  const detail = h("div", {});
+  const list = h("ul", { class: "list" });
+  const select = async (id) => {
+    list.querySelectorAll("button").forEach((b) => b.setAttribute("aria-current", b.dataset.id === id ? "true" : "false"));
+    detail.replaceChildren(await meetingDoc(id));
+  };
+  for (const m of data.meetings) list.append(h("li", {}, h("button", { "data-id": m.id, onclick: () => select(m.id) }, h("span", { class: "t1", text: m.title }), h("span", { class: "t2", text: `${fmtDate(m.date)} · ${m.source || ""}` }))));
+  view.append(h("div", { class: "split" }, list, detail));
+  select(opts.select || data.meetings[0].id);
+}
+
+async function meetingDoc(id) {
+  const m = await call("meeting", id);
+  const by = (d) => m.items.filter((f) => f.direction === d);
+  const li = (f, showOwner) => h("li", {}, showOwner && f.who ? h("b", { text: f.who + ": " }) : null, f.what, f.due ? h("span", { class: "muted", text: ` — ${fmtDate(f.due)}` }) : null, f.status === "done" ? h("span", { class: "muted", text: " ✓" }) : null);
+  const doc = h("article", { class: "doc" }, h("h2", { text: m.title }), h("p", { class: "lead", text: `${fmtDate(m.date)}${m.attendees && m.attendees.length ? " — " + m.attendees.map((a) => a.name).join(", ") : ""}` }), h("p", { text: m.summary }));
+  if (m.habitOffers.length) doc.append(h("div", { class: "notice" }, h("div", { text: t("m.offer") }), ...m.habitOffers.map((o) => h("div", { class: "row" }, h("span", { text: o.label }), h("button", { class: "btn small primary", onclick: (e) => busy(e.currentTarget, () => runHabit(o.id, m.id)), text: t("m.doit") })))));
+  doc.append(h("div", { class: "twoway" },
+    h("div", { class: "d" }, h("h3", { text: t("m.youowe") }), by("mine").length ? h("ul", {}, ...by("mine").map((f) => li(f))) : h("div", { class: "muted", text: "—" })),
+    h("div", { class: "l" }, h("h3", { text: t("m.owedtoyou") }), by("theirs").length ? h("ul", {}, ...by("theirs").map((f) => li(f, true))) : h("div", { class: "muted", text: "—" }))));
+  if (by("unassigned").length) doc.append(h("h3", { text: t("m.unassigned") }), h("ul", {}, ...by("unassigned").map((f) => li(f))));
+  if (by("others").length) doc.append(h("h3", { text: t("m.others") }), h("ul", {}, ...by("others").map((f) => li(f, true))));
+  if (m.decisions.length) doc.append(h("h3", { text: t("m.decisions") }), h("ul", {}, ...m.decisions.map((d) => h("li", { text: d }))));
+  doc.append(h("div", { class: "bar", style: "margin:20px 0 0" },
+    m.notifications.length ? h("button", { class: "btn", onclick: (e) => busy(e.currentTarget, async () => notificationDrafts(await call("draftNotifications", m.id))), text: t("m.drafts") }) : null,
+    h("button", { class: "btn", onclick: async () => composer(await call("recapDraft", m.id)), text: t("m.recap") }),
+    h("button", { class: "btn", onclick: async () => { const p = await call("calendarFile", m.id); F.openPath(p); }, text: t("m.cal") }),
+    m.transcriptPath ? h("button", { class: "btn ghost", onclick: () => F.openPath(m.transcriptPath), text: t("m.transcript") }) : null));
+  return doc;
+}
+
+async function runHabit(habitId, recordId) {
+  const r = await call("runHabit", habitId, recordId);
+  if (r.kind === "draft") composer(r.draft);
+  else if (r.kind === "notifications") notificationDrafts(r.messages);
+  else if (r.kind === "file") { await call("openForEdit", r.path); toast("Opened — a copy of the original is kept."); }
+  else if (r.kind === "command") showConvo("", r.result.lines);
+}
+
+async function importTranscript(btn) {
+  const p = await F.pickFile({ title: t("m.import"), filters: [{ name: "Transcripts", extensions: ["vtt", "srt", "docx", "txt", "md", "json", "pdf"] }] });
+  if (!p) return;
+  await busy(btn, async () => { const r = await call("importTranscript", p); afterAnalysis(r); });
+}
+function pasteTranscript() {
+  const ta = h("textarea", { rows: 12, placeholder: "Priya: …\nKrish: …" });
+  dialog(t("m.paste"), [ta], [{ label: t("cancel") }, { label: t("summarise"), primary: true, run: async (btn) => { await busy(btn, async () => afterAnalysis(await call("analyzeText", { text: ta.value }))); } }]);
+}
+function afterAnalysis(r) {
+  if (r.duplicate) toast("This meeting was already saved — nothing duplicated.");
+  else toast(`Saved — ${r.opened} item(s) added to your ledger.`);
+  go("meetings", { select: r.recordId });
+}
+
+// ── ledger ───────────────────────────────────────────────────────────────
+let ledgerTab = "dena", ledgerStatus = "open", newDir = "mine";
+async function renderLedger() {
+  const L = await call("ledger", { status: ledgerStatus });
+  const who = h("input", { placeholder: t("l.who"), "aria-label": t("l.who"), style: "width:150px" });
+  const what = h("input", { placeholder: t("l.what"), "aria-label": t("l.what"), style: "flex:1;min-width:200px" });
+  const when = h("input", { placeholder: t("l.byph"), "aria-label": t("l.by"), style: "width:150px" });
+  const seg = h("div", { class: "seg", role: "group" },
+    h("button", { type: "button", class: "d", "aria-pressed": String(newDir === "mine"), onclick: () => { newDir = "mine"; go("ledger"); }, text: t("l.iowe") }),
+    h("button", { type: "button", class: "l", "aria-pressed": String(newDir === "theirs"), onclick: () => { newDir = "theirs"; go("ledger"); }, text: t("l.theyowe") }));
+  view.append(h("form", { class: "form", onsubmit: async (e) => {
+    e.preventDefault(); if (!what.value.trim()) return what.focus();
+    const r = await call("addItem", { direction: newDir, who: who.value, what: what.value, due: when.value });
+    toast(r.dateNotUnderstood ? `Added. Couldn't read "${when.value}" as a date — kept as text.` : "Added.");
+    go("ledger");
+  } }, seg, who, what, when, h("button", { class: "btn primary", type: "submit", text: t("l.add") })));
+  const tabs = [["dena", t("dena"), L.dena], ["lena", t("lena"), L.lena], ["unassigned", t("m.unassigned"), L.unassigned], ["others", t("m.others"), L.others]];
+  view.append(h("div", { class: "tabs", role: "tablist" }, ...tabs.map(([k, label, arr]) => h("button", { role: "tab", "aria-selected": String(ledgerTab === k), onclick: () => { ledgerTab = k; go("ledger"); } }, label, h("span", { class: "n", text: arr.length }))),
+    h("span", { style: "flex:1" }), h("button", { class: "btn ghost small", onclick: () => { ledgerStatus = ledgerStatus === "open" ? "done" : "open"; go("ledger"); }, text: ledgerStatus === "open" ? t("l.closed") : t("l.open") })));
+  const arr = tabs.find((x) => x[0] === ledgerTab)[2];
+  const side = ledgerTab === "lena" ? "lena" : "dena";
+  if (!arr.length) { view.append(h("div", { class: "empty", text: ledgerTab === "lena" ? t("empty.lena") : t("empty.dena") })); return; }
+  view.append(h("div", { class: `panel side ${side}`, style: "padding:6px 16px" }, h("ul", { class: "rows" }, ...arr.map((f) => {
+    const row = itemRow(f, side);
+    if (ledgerStatus === "done") row.querySelector(".acts").replaceChildren(h("button", { class: "btn small", onclick: async () => { await call("reopen", f.id); go("ledger"); }, text: t("reopen") }));
+    return row;
+  }))));
+}
+
+async function chase(f, btn) {
+  await busy(btn, async () => composer(await call("chaseDraft", f.id)));
+}
+
+// ── mail ─────────────────────────────────────────────────────────────────
+async function syncMail(btn) {
+  await busy(btn, async () => { const r = await call("mailSync"); toast(`${r.received} in · ${r.sent} out · ${r.needsReply} need a reply`); refresh(); });
+}
+async function renderMail() {
+  const M = await call("mail");
+  const syncBtn = h("button", { class: "btn primary", onclick: (e) => syncMail(e.currentTarget), text: t("mail.sync") });
+  view.append(h("div", { class: "bar" }, syncBtn, M ? h("span", { class: "muted", text: `${t("synced")} ${new Date(M.syncedAt).toLocaleString("en-IN")}` }) : null));
+  if (!M) { view.append(h("div", { class: "empty", text: t("nomail") })); return; }
+  const mailList = (arr, mk) => arr.length ? h("ul", { class: "mails" }, ...arr.map(mk)) : h("div", { class: "empty", text: "—" });
+  const rightCol = h("div", {});
+  view.append(h("div", { class: "grid2" },
+    h("section", { class: "panel" }, h("h2", {}, t("needreply"), h("span", { class: "right", text: String(M.needsReply.length) })), mailList(M.needsReply.slice(0, 40), (m) => h("li", {},
+      h("span", { class: "s", text: m.subject }),
+      h("span", { class: "m", text: `${m.from} · ${ago(m.ageHours)}${m.deadline ? " · " + fmtDate(m.deadline) + (m.overdue ? " " + t("late") : "") : ""}${m.cc ? " · cc" : ""}` }),
+      h("span", { class: "a" }, h("button", { class: "btn small", onclick: () => replyComposer(m), text: t("draftreply") }), " ", h("button", { class: "btn small ghost", onclick: async () => { await call("track", { id: m.id }); toast(t("track") + " ✓"); }, text: t("track") }))))),
+    h("section", { class: "panel" }, h("h2", {}, t("waiting"), h("span", { class: "right", text: String(M.waitingOn.length) })), mailList(M.waitingOn.slice(0, 40), (m) => h("li", {},
+      h("span", { class: "s", text: `${m.who}: ${m.subject}` }), h("span", { class: "m", text: `${m.waitingDays}d${m.deadline ? " · " + fmtDate(m.deadline) : ""}` }),
+      h("button", { class: "btn small a", onclick: async () => { await call("track", { id: m.id, kind: "waiting" }); toast(t("track") + " ✓"); }, text: t("track") })))), rightCol));
+  const wait = view.querySelector(".grid2 > section:nth-child(2)"); if (wait) rightCol.prepend(wait);
+  // 14-day in/out bars
+  const pd = M.stats.perDay, max = Math.max(3, ...pd.flatMap((p) => [p.in, p.out]));
+  const W = 560, H = 56, step = W / pd.length, bw = Math.max(3, step / 2 - 3);
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("class", "spark"); svg.setAttribute("role", "img"); svg.setAttribute("aria-label", t("mail.flow"));
+  pd.forEach((p, i) => [[p.in, "in", 0], [p.out, "out", bw + 2]].forEach(([v, cls, dx]) => {
+    if (!v) return;
+    const r = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    const hh = (v / max) * (H - 2);
+    r.setAttribute("x", i * step + dx + 2); r.setAttribute("y", H - hh); r.setAttribute("width", bw); r.setAttribute("height", hh); r.setAttribute("rx", 2); r.setAttribute("class", cls);
+    const tt = document.createElementNS("http://www.w3.org/2000/svg", "title"); tt.textContent = `${p.day}: ${v} ${cls === "in" ? t("mail.in") : t("mail.out")}`; r.append(tt);
+    svg.append(r);
+  }));
+  rightCol.append(h("section", { class: "panel" }, h("h2", {}, t("mail.flow")), svg,
+    h("div", { class: "legend" }, h("span", {}, h("i", { class: "sw", style: "background:var(--act)" }), `${M.stats.received} ${t("mail.in")}`), h("span", {}, h("i", { class: "sw", style: "background:var(--dena)" }), `${M.stats.sent} ${t("mail.out")}`),
+      M.stats.medianReplyHours != null ? h("span", { text: t("mail.reply", M.stats.medianReplyHours) }) : null)));
+  const ppl = (title, arr) => h("div", {}, h("h2", { text: title }), h("ol", { class: "people" }, ...arr.slice(0, 5).map((p) => h("li", {}, h("span", { text: p.name || p.email }), h("span", { class: "num", text: p.count })))));
+  rightCol.append(h("section", { class: "panel grid2", style: "gap:18px" }, ppl(t("mail.from"), M.stats.topFrom), ppl(t("mail.to"), M.stats.topTo)));
+}
+
+function replyComposer(m) {
+  const intent = h("input", { placeholder: t("intent"), style: "width:100%" });
+  const out = h("div", {});
+  dialog(`${t("draftreply")}: ${m.subject}`, [h("p", { class: "muted small", text: `${m.from} — ${m.preview || ""}` }), intent, out], [
+    { label: t("cancel") },
+    { label: t("generate"), primary: true, keepOpen: true, run: async (btn) => busy(btn, async () => {
+      const d = await call("draftReply", { id: m.id, intent: intent.value });
+      document.getElementById("genericDlg").close();
+      composer({ to: d.to, subject: d.subject, body: d.body, replyTo: d.replyTo });
+    }) },
+  ]);
+}
+
+// ── files ────────────────────────────────────────────────────────────────
+let openFile = null;
+async function renderFiles() {
+  view.append(h("div", { class: "bar" }, h("button", { class: "btn primary", onclick: async () => {
+    const p = await F.pickFile({ title: t("f.choose") }); if (!p) return;
+    try { openFile = await call("readFile", p); go("files"); } catch {}
+  }, text: t("f.choose") }), openFile ? h("span", { class: "muted", text: openFile.path }) : null));
+  const grid = h("div", { class: "grid2" });
+  if (openFile) {
+    const f = openFile;
+    const tools = h("section", { class: "panel" }, h("h2", { text: f.name }));
+    if (f.office) {
+      tools.append(h("p", { class: "muted small", text: "Word / Excel / PowerPoint files open in their own app. Friday keeps a copy of the original first." }),
+        h("button", { class: "btn primary", onclick: async () => { const r = await call("openForEdit", f.path); toast("Opened — copy kept."); }, text: t("f.open") }));
+    } else {
+      const find = h("input", { placeholder: t("f.find") }), rep = h("input", { placeholder: t("f.with") }), all = h("input", { type: "checkbox" });
+      const append = h("textarea", { rows: 3, placeholder: t("f.append") });
+      tools.append(h("h2", { text: t("f.replace") }), h("div", { class: "fields", style: "display:grid;gap:8px" }, find, rep, h("label", { class: "small" }, all, " ", t("f.all")),
+        h("div", {}, h("button", { class: "btn", onclick: () => previewThenApply(f.path, { op: "replace", find: find.value, with: rep.value, all: all.checked }), text: t("f.preview") }))),
+        h("h2", { style: "margin-top:16px", text: t("f.append") }), append, h("div", { style: "margin-top:8px" }, h("button", { class: "btn", onclick: () => append.value.trim() && previewThenApply(f.path, { op: "append", text: append.value }), text: t("f.preview") })));
+    }
+    tools.append(h("div", { style: "margin-top:16px" }, h("button", { class: "btn ghost", onclick: () => confirmDlg(`${t("f.delete")}: ${f.name}?`, "It moves to Friday's copies — you can restore it.", async () => { await call("removeFile", f.path); openFile = null; toast("Deleted — restorable from copies."); go("files"); }), text: t("f.delete") })));
+    grid.append(tools, h("section", { class: "panel" }, h("pre", { class: "filetext", text: f.text + (f.truncated ? "\n…" : "") })));
+  }
+  view.append(grid);
+  const backups = await call("backups");
+  view.append(h("section", { class: "panel" }, h("h2", { text: t("f.backups") }),
+    backups.length ? h("ul", { class: "mails" }, ...backups.slice(0, 50).map((b) => h("li", {}, h("span", { class: "s", text: b.name }), h("span", { class: "m", text: `${new Date(b.at).toLocaleString("en-IN")} · ${b.reason}${b.status !== "kept" ? " · " + b.status : ""}` }),
+      h("span", { class: "a" }, h("button", { class: "btn small", onclick: () => confirmDlg(`${t("f.restore")} ${b.name}?`, b.original, async () => { await call("restore", b.id); toast("Restored."); go("files"); }), text: t("f.restore") }), " ",
+        h("button", { class: "btn small ghost", onclick: () => confirmDlg(`${t("f.delcopy")}?`, "This permanently deletes Friday's copy of the original. It can't be undone.", async () => { await call("deleteBackup", b.id); go("files"); }), text: t("f.delcopy") }))))) : h("div", { class: "empty", text: t("f.none") })));
+}
+async function previewThenApply(file, op) {
+  let pv; try { pv = await call("previewEdit", file, op); } catch { return; }
+  if (!pv.changed) return toast("Nothing would change.");
+  const keep = h("input", { type: "checkbox", checked: true });
+  dialog(t("f.preview"), [h("pre", { class: "diff", text: pv.diff }), h("label", { class: "small" }, keep, " ", t("f.keep"))], [
+    { label: t("cancel") },
+    { label: t("f.apply"), primary: true, run: async () => { await call("applyEdit", file, op, { keepBackup: keep.checked }); openFile = await call("readFile", file); toast(keep.checked ? "Changed — copy of the original kept." : "Changed."); go("files"); } },
+  ]);
+}
+
+// ── habits ───────────────────────────────────────────────────────────────
+async function renderHabits() {
+  const list = await call("habits");
+  view.append(h("p", { class: "summary", text: t("h.intro") }));
+  if (!list.length) { view.append(h("div", { class: "empty", text: t("h.none") })); return; }
+  view.append(h("section", { class: "panel" }, h("ul", { class: "mails" }, ...list.map((x) => h("li", {}, h("span", { class: "s", text: x.text }), h("span", { class: "m", text: x.status === "approved" ? "✓" : "" }),
+    h("span", { class: "a" }, x.status === "new"
+      ? [h("button", { class: "btn small primary", onclick: async () => { await call("decideHabit", x.id, true); go("habits"); }, text: t("allow") }), " ", h("button", { class: "btn small", onclick: async () => { await call("decideHabit", x.id, false); go("habits"); }, text: t("no") })]
+      : h("button", { class: "btn small", onclick: async () => { await call("decideHabit", x.id, false); go("habits"); }, text: t("h.stop") })))))));
+}
+
+// ── settings ─────────────────────────────────────────────────────────────
+let hotkeys = { speak: "Alt+Shift+F", meeting: "Alt+Shift+M" };
+async function renderSettings() {
+  const s = await call("settings");
+  const name = h("input", { value: s.name || "", disabled: s.envLocked.name });
+  const emails = h("input", { value: (s.emails || []).join(", "), style: "width:100%" });
+  const langSel = h("select", {}, ...[["auto", "Auto — match the meeting or email"], ["en", "English"], ["hi", "Hindi"], ["hinglish", "Hinglish"]].map(([v, l]) => h("option", { value: v, selected: s.language === v, text: l })));
+  const model = h("select", { disabled: !s.ollama.running || s.envLocked.model }, ...(s.ollama.models.length ? s.ollama.models : [{ name: s.ollama.model }]).map((m) => h("option", { value: m.name, selected: m.name === s.ollama.model, text: m.name + (m.sizeGb ? ` (${m.sizeGb} GB)` : "") })));
+  view.append(h("div", { class: "grid2" },
+    h("section", { class: "panel" }, h("h2", { text: t("s.you") }),
+      h("div", { style: "display:grid;gap:10px" }, h("label", { class: "f" }, t("s.name"), name), h("label", { class: "f" }, t("s.emails"), emails), h("label", { class: "f" }, t("s.lang"), langSel)),
+      h("p", { class: "muted small", text: "Your name is how Friday tells what you owe from what others owe you." }), h("div", { id: "saveSlot" })),
+    h("section", { class: "panel" }, h("h2", { text: t("s.model") }),
+      s.backend === "ollama" ? (s.ollama.running ? h("label", { class: "f" }, `Ollama · ${s.ollama.host}`, model) : h("p", { class: "muted", text: t("s.ollamaOff") })) : h("p", { text: "Claude via the Anthropic API (set in .env)" }),
+      h("p", { class: "muted small", text: "Bigger models write better Hindi and Hinglish summaries. qwen3:14b or gemma3:12b if your PC has 16 GB+ memory." }),
+      h("h2", { style: "margin-top:14px", text: t("s.keys") }), h("p", { class: "small" }, `${t("mic.speak")}: ${hotkeys.speak}`, h("br"), `${t("mic.record")}: ${hotkeys.meeting}`),
+      h("p", { class: "muted small", text: t("s.data") }))));
+  view.querySelector("#saveSlot").append(h("button", { class: "btn primary", onclick: async () => {
+    await call("saveSettings", { name: s.envLocked.name ? undefined : name.value, emails: emails.value, language: langSel.value === "auto" ? "" : langSel.value, ollamaModel: model.disabled ? undefined : model.value });
+    await loadLanguage(); toast(t("s.saved")); go("settings");
+  }, text: t("s.save") }));
+}
+
+// ── dialogs ──────────────────────────────────────────────────────────────
+function dialog(title, body, buttons) {
+  const dlg = document.getElementById("genericDlg");
+  dlg.replaceChildren(h("h2", { text: title }), h("div", { class: "fields" }, ...body), h("div", { class: "acts" }, ...buttons.map((b) => h("button", { class: "btn" + (b.primary ? " primary" : ""), type: "button", onclick: async (e) => {
+    if (!b.run) return dlg.close();
+    try { await b.run(e.currentTarget); if (!b.keepOpen) dlg.close(); } catch {}
+  }, text: b.label }))));
+  dlg.showModal();
+  const first = dlg.querySelector("input, textarea"); if (first) first.focus();
+}
+function confirmDlg(title, text, run) { dialog(title, [h("p", { text })], [{ label: t("cancel") }, { label: t("approve.yes"), primary: true, run }]); }
+function composer({ to = "", subject = "", body = "", replyTo = null }) {
+  const toI = h("input", { value: to, placeholder: "To", style: "width:100%", disabled: !!replyTo });
+  const subI = h("input", { value: subject, placeholder: "Subject", style: "width:100%", disabled: !!replyTo });
+  const bodyI = h("textarea", { rows: 12 }); bodyI.value = body;
+  dialog(replyTo ? t("draftreply") : subject, [toI, subI, bodyI, h("p", { class: "muted small", text: "Friday saves this in Outlook → Drafts. It never sends — you review and send it." })], [
+    { label: t("copy"), keepOpen: true, run: async () => { await navigator.clipboard.writeText(bodyI.value); toast("Copied."); } },
+    { label: t("save.draft"), primary: true, run: async (btn) => busy(btn, async () => { const r = await call("saveDraft", { to: toI.value, subject: subI.value, body: bodyI.value, replyTo }); toast(r.ok ? "Saved in Outlook → Drafts." : "Not saved."); }) },
+  ]);
+}
+function notificationDrafts(msgs) {
+  if (!msgs.length) return toast("Nobody needs to be told anything from this meeting.");
+  const dlg = document.getElementById("genericDlg");
+  dialog(t("m.drafts"), msgs.map((m) => h("div", { class: "panel", style: "margin:0" }, h("b", { text: `${m.who}${m.channel ? " · " + m.channel : ""}` }), h("pre", { style: "white-space:pre-wrap;font:inherit;margin:6px 0", text: m.text }),
+    h("button", { class: "btn small", onclick: () => { dlg.close(); composer({ to: m.to, subject: m.subject, body: m.text }); }, text: t("save.draft") }))), [{ label: t("close") }]);
+}
+
+// approvals requested by Friday (machine actions from the command bar)
+F.onApprove((req) => {
+  const dlg = $("#approveDlg");
+  $("#approveText").textContent = req.action;
+  const d = $("#approveDiff"); d.hidden = !req.diff; d.textContent = req.diff || "";
+  const answer = (yes) => { F.answerApproval(req.id, yes); dlg.close(); };
+  $("#approveYes").onclick = () => answer(true);
+  $("#approveNo").onclick = () => answer(false);
+  dlg.oncancel = () => F.answerApproval(req.id, false);
+  dlg.showModal();
+});
+
+// ── the microphone ───────────────────────────────────────────────────────
+let liveTimer = null, liveStart = 0, liveMode = null;
+function setListening(state, mode, title, startedAt) {
+  const on = state === "live" || state === "starting";
+  document.body.classList.toggle("listening", on);
+  liveMode = on ? mode : null;
+  $("#speakBtn").classList.toggle("on", on && mode === "command");
+  $("#recordBtn").classList.toggle("on", on && mode === "meeting");
+  $("#speakBtn").disabled = on && mode !== "command";
+  $("#recordBtn").disabled = on && mode !== "meeting";
+  $("#recordBtn").lastChild.textContent = on && mode === "meeting" ? t("mic.stop") : t("mic.record");
+  clearInterval(liveTimer);
+  if (on) {
+    liveStart = startedAt ? new Date(startedAt).getTime() : Date.now();
+    $("#liveWhat").textContent = mode === "meeting" ? `${t("mic.recording")}: ${title || ""}` : t("mic.listening");
+    if (state === "starting") $("#liveHeard").textContent = "";
+    const tick = () => { const s = Math.floor((Date.now() - liveStart) / 1000); $("#liveClock").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+    tick(); liveTimer = setInterval(tick, 1000);
+  }
+}
+async function startMeeting(title) {
+  try { await call("startMeeting", { title: title || "Meeting" }); setListening("starting", "meeting", title || "Meeting"); } catch {}
+}
+function askTitleAndRecord() {
+  const inp = h("input", { placeholder: "Walmart weekly sync", style: "width:100%" });
+  dialog(t("m.record"), [inp, h("p", { class: "muted small", text: "The microphone stays on until you press Stop. Teams/Zoom on headphones? The mic only hears you — import the meeting's transcript afterwards instead." })],
+    [{ label: t("cancel") }, { label: t("record"), primary: true, run: async () => startMeeting(inp.value.trim() || "Meeting") }]);
+}
+async function stopListening() {
+  const wasMeeting = liveMode === "meeting";
+  $("#stopBtn").disabled = true;
+  try {
+    const r = await call("stopListening");
+    if (wasMeeting) { if (r.analysed) afterAnalysis(r); else toast(r.reason || "Stopped. The transcript is saved — summarise it from Meetings."); }
+  } catch {} finally { $("#stopBtn").disabled = false; }
+}
+async function speak() {
+  if (liveMode === "command") return;
+  try {
+    const r = await call("speakCommand");
+    if (!r.text) return toast(t("mic.heardNothing"));
+    $("#cmdInput").value = r.text;
+    runCommand(r.text);
+  } catch {}
+}
+$("#recordBtn").addEventListener("click", () => (liveMode === "meeting" ? stopListening() : askTitleAndRecord()));
+$("#speakBtn").addEventListener("click", speak);
+$("#stopBtn").addEventListener("click", stopListening);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && liveMode && !document.querySelector("dialog[open]")) stopListening(); });
+
+// ── command bar ──────────────────────────────────────────────────────────
+function showConvo(you, lines) {
+  const c = $("#convo");
+  if (!c.classList.contains("open")) c.replaceChildren(h("button", { class: "btn ghost small close", onclick: () => c.classList.remove("open"), text: t("close") }));
+  if (you) c.append(h("div", { class: "you", text: you }));
+  for (const l of lines) c.append(h("pre", { class: l.kind === "meta" ? "meta" : l.kind === "error" ? "err" : "", text: l.text }));
+  c.classList.add("open");
+  c.scrollTop = c.scrollHeight;
+}
+async function runCommand(text) {
+  if (!text.trim()) return;
+  showConvo(text, [{ kind: "meta", text: t("working") }]);
+  const c = $("#convo"); const pending = c.lastChild;
+  try { const r = await call("command", text); pending.remove(); showConvo("", r.lines.length ? r.lines : [{ kind: "meta", text: "✓" }]); refresh(true); }
+  catch (e) { pending.remove(); showConvo("", [{ kind: "error", text: String(e.message || e) }]); }
+}
+$("#cmdForm").addEventListener("submit", (e) => { e.preventDefault(); const v = $("#cmdInput").value; $("#cmdInput").value = ""; runCommand(v); });
+
+// ── live events from the app ─────────────────────────────────────────────
+F.onEvent(({ event, data }) => {
+  if (event === "listen") setListening(data.state, data.mode, data.title, data.startedAt);
+  else if (event === "heard") { const el = $("#liveHeard"); el.textContent = (el.textContent ? el.textContent + "\n" : "") + data.text; el.textContent = el.textContent.split("\n").slice(-2).join("\n"); }
+  else if (event === "progress") toast(`${data.label}: ${data.part}/${data.of}`);
+  else if (event === "meeting") { if (current === "home") refresh(); }
+  else if (event === "hotkey" && data.action === "speak") speak();
+  else if (event === "hotkeys") hotkeys = data;
+  else if (event === "error") toast(data.message);
+});
+
+function refresh(quiet) { if (quiet && !["home", "ledger"].includes(current)) return; go(current); }
+async function loadLanguage() {
+  const st = await call("state");
+  applyLabels();
+  if (st.listening) setListening("live", st.listening.mode, st.listening.title, st.listening.startedAt);
+}
+loadLanguage().then(() => go("home"));

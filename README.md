@@ -1,7 +1,28 @@
 # Friday
 
-A desktop assistant for Windows that runs on a **local AI model**, so your meetings,
-mail and files stay on your PC. It speaks **English, Hindi and Hinglish**.
+A desktop app for Windows that runs on a **local AI model**, so your meetings, mail
+and files stay on your PC. Its screens are in English; it understands and writes
+**English, Hindi and Hinglish**.
+
+```sh
+npm run app          # or double-click "Friday App.bat"
+```
+
+**The app.** A window with a button for every skill:
+- **Today** shows a two-sided ledger, *You owe* and *Owed to you*, with today's meetings,
+  mail waiting on your reply, and one-click shortcuts.
+- **Meetings**: record, import a Teams/Zoom transcript, or paste one; then draft messages,
+  email the recap, or add dates to your calendar.
+- **Ledger**: add, close and chase items.
+- **Mail**: sync Outlook, draft replies, track who you're waiting on.
+- **Files**: preview a change, apply it with a copy of the original kept; restore copies.
+- **Habits** and **Settings**.
+- A command bar takes anything else, typed or spoken.
+
+**The microphone is off unless you turn it on**: *Record meeting* (Alt+Shift+M) or
+*Speak* (Alt+Shift+F) for one command. While it's on, a red bar runs across the window
+and the tray icon turns red. Nothing else in the app is red. Closing the window keeps
+Friday in the tray with the mic off.
 
 ## What Friday does
 
@@ -20,12 +41,11 @@ mail and files stay on your PC. It speaks **English, Hindi and Hinglish**.
   works out which mails need your reply, who you're waiting on, deadlines written in the
   text ("by Friday", "kal tak"), and who you talk to most. `draft reply <n>` writes a
   reply in the email's own language. **Friday only saves drafts. It never sends mail.**
-- **Dashboard.** `dashboard`, or `npm run island` → http://127.0.0.1:4917/dashboard: you
-  owe, owed to you, mails to answer, waiting on replies, today's meetings, mail in vs out
-  over 14 days. Labels in English, Hindi or Hinglish.
-- **Language.** Type commands in Hinglish or Hindi ("kya pending hai", "mujhe kisse kya
-  milna hai", "dashboard dikhao"). Summaries and drafts come back in the language you
-  wrote in, or the one you pick with `language hinglish`.
+- **Dashboard.** The app's Today screen. From the console, `dashboard` writes a page
+  version, or open http://127.0.0.1:4917/dashboard while `npm run island` is running.
+- **Language.** Type or say commands in Hinglish or Hindi ("kya pending hai", "mujhe kisse
+  kya milna hai"). Summaries, replies and drafts come back in the meeting's or email's
+  language, or the one you pick in Settings. The app's own screens stay in English.
 - **Habits, with permission.** Friday notices what you do after meetings: emailing the
   recap to attendees, updating a tracker file, opening the dashboard. Once the same
   thing has followed 3+ meetings, Friday asks whether to start offering it. After that it
@@ -63,7 +83,8 @@ interface Friday can use). If Outlook says *"a program is trying to access e-mai
 that's Outlook's own guard: allow it, or ask IT.
 
 ```sh
-npm start                     # the Friday console
+npm run app                   # the Friday app
+npm start                     # the console version
 npm run island                # floating island + live dashboard at http://127.0.0.1:4917/dashboard
 ```
 

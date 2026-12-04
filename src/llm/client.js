@@ -237,7 +237,21 @@ function ollamaHost(env = process.env) {
   return h;
 }
 function ollamaModel(env = process.env) {
-  return env.FRIDAY_OLLAMA_MODEL || "qwen3:8b";
+  if (env.FRIDAY_OLLAMA_MODEL) return env.FRIDAY_OLLAMA_MODEL;
+  try { const p = require("../friday/profile").load(); if (p.ollamaModel) return p.ollamaModel; } catch {}
+  return "qwen3:8b";
+}
+
+// Is Ollama running, and which models are pulled? (for the app's settings screen)
+async function ollamaStatus(env = process.env) {
+  try {
+    assertLocal(env);
+    const r = await _fetch(`${ollamaHost(env)}/api/tags`, { signal: AbortSignal.timeout(3000) });
+    const j = JSON.parse(await r.text());
+    return { running: true, host: ollamaHost(env), model: ollamaModel(env), models: (j.models || []).map((m) => ({ name: m.name, sizeGb: m.size ? Math.round(m.size / 1e8) / 10 : null })) };
+  } catch (e) {
+    return { running: false, host: ollamaHost(env), model: ollamaModel(env), models: [], error: /not this PC|cloud model/.test(e.message) ? e.message : "Ollama isn't running" };
+  }
 }
 function assertLocal(env = process.env) {
   if (env.FRIDAY_ALLOW_REMOTE_LLM === "1") return;
@@ -303,4 +317,4 @@ async function ollamaStructured({ system, prompt, schema, schemaName, maxTokens 
   }
 }
 
-module.exports = { backend, describeBackend, ollamaHost, ollamaModel, parseJsonLoose, _setFetch, getClient, isConfigured, structured, searchAndAnswer, MODEL, USAGE_LOG, BudgetExhausted, spendSince, todayStartIso, checkBudget, _setClient };
+module.exports = { backend, describeBackend, ollamaHost, ollamaModel, ollamaStatus, parseJsonLoose, _setFetch, getClient, isConfigured, structured, searchAndAnswer, MODEL, USAGE_LOG, BudgetExhausted, spendSince, todayStartIso, checkBudget, _setClient };

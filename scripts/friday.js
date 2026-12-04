@@ -37,8 +37,14 @@ function makeLineReader(rl) {
   };
 }
 
-const say = (s) => console.log(`${theme.fridayLabel("friday")}${theme.bold(": ")}${theme.fridayText(s)}`);
-const meta = (s) => console.log(theme.meta("  " + s));
+// Output goes through a sink so the desktop app can capture it (runCommand below).
+const consoleSink = {
+  say: (s) => console.log(`${theme.fridayLabel("friday")}${theme.bold(": ")}${theme.fridayText(s)}`),
+  meta: (s) => console.log(theme.meta("  " + s)),
+};
+let sink = consoleSink;
+const say = (s) => sink.say(s);
+const meta = (s) => sink.meta(s);
 
 const HELP = `Friday can:
   • Meetings (summary + actions BOTH ways):
@@ -343,7 +349,30 @@ function fmt(o) {
     .join("\n") || JSON.stringify(o, null, 2).slice(0, 800);
 }
 
-main().catch((e) => {
-  console.error("friday crashed:", e.message);
-  process.exit(1);
-});
+// For the desktop app: run one typed command and collect what Friday says.
+// io must provide confirm(question) and readLine(); say/meta are captured.
+async function runCommand(message, cap, { configured, history = [], io }) {
+  const lines = [];
+  const prev = sink;
+  sink = { say: (s) => lines.push({ kind: "say", text: String(s) }), meta: (s) => lines.push({ kind: "meta", text: String(s) }) };
+  const capIo = { ...io, say, meta };
+  try {
+    const msg = language.normalizeCommand(String(message || "").trim());
+    if (!msg) return { lines };
+    if (/^help$/i.test(msg)) { lines.push({ kind: "say", text: HELP }); return { lines }; }
+    await handle(msg, cap, { configured, history, readLine: io.readLine, io: capIo });
+    try { cap.habits.recordCommand(msg.toLowerCase()); } catch {}
+  } catch (e) {
+    lines.push({ kind: "error", text: e.message });
+  } finally { sink = prev; }
+  return { lines };
+}
+
+module.exports = { runCommand, handle, HELP };
+
+if (require.main === module) {
+  main().catch((e) => {
+    console.error("friday crashed:", e.message);
+    process.exit(1);
+  });
+}

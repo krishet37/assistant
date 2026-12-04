@@ -1,0 +1,311 @@
+// Everything the desktop app's buttons call. Plain Node (no Electron here), so
+// it is testable with fakes; ui/app-main.js exposes it to the window over IPC.
+//
+// The microphone is ONLY used by startMeeting() and speakCommand(), and only
+// between your click and the stop. There is no background listening.
+//
+//   emit(event, data) pushes live updates to the window:
+//     "listen"   { state: "starting"|"live"|"stopped", mode, title, startedAt }
+//     "heard"    { text }                    a line of the live transcript
+//     "progress" { label, part, of }         long-meeting analysis
+//     "meeting"  { recordId }                a meeting finished analysing
+
+const fs = require("fs");
+const path = require("path");
+const records = require("../work/records");
+const MC = require("../work/meetingCompanion");
+const transcripts = require("../work/transcripts");
+const habits = require("../work/habits");
+const files = require("../work/safeEdit");
+const outlook = require("../work/outlook");
+const mailInsights = require("../work/mailInsights");
+const profile = require("./profile");
+const language = require("./language");
+const llmClient = require("../llm/client");
+
+function createAppApi({ cap, emit = () => {}, approve = async () => false, listenImpl = require("../desktop/listen"), now = () => new Date() } = {}) {
+  let live = null; // { mode, title, startedAt, handle, transcript }
+  const history = [];
+  const configured = () => llmClient.isConfigured();
+  const lastMail = { needsReply: [], waitingOn: [] };
+
+  const mailNow = () => {
+    const c = outlook.load();
+    if (!c) return null;
+    const ins = mailInsights.analyze(c, { me: profile.me(), now: now() });
+    lastMail.needsReply = ins.needsReply; lastMail.waitingOn = ins.waitingOn;
+    return ins;
+  };
+  const followUp = (f) => ({ id: f.id, short: f.id.slice(-6), direction: f.direction, kind: f.kind, what: f.what, who: f.who, due: f.due, dueText: f.dueText, when: f.when, daysOpen: f.daysOpen, source: f.source, sourceTitle: f.sourceTitle, sourceId: f.sourceId, status: f.status });
+
+  async function analyzeAndSave(text, { title = "meeting", source, transcriptPath, transcriptId } = {}) {
+    if (!configured()) throw new Error("set up the AI model first (Settings)");
+    const analysis = await MC.analyze(text, { onProgress: (p) => emit("progress", { label: "Reading the meeting", ...p }) });
+    const saved = records.saveMeeting(analysis, { source, transcriptPath });
+    if (transcriptId) transcripts.setMeta(transcriptId, { title: analysis.title, recordId: saved.record.id });
+    let fresh = [];
+    if (!saved.duplicate) {
+      habits.recordMeeting({ id: saved.record.id, title: analysis.title, attendees: analysis.attendees });
+      fresh = habits.refresh().fresh;
+    }
+    emit("meeting", { recordId: saved.record.id });
+    return { recordId: saved.record.id, duplicate: !!saved.duplicate, opened: saved.opened.length, newHabits: fresh.map((h) => ({ id: h.id, text: habits.describe(h) })) };
+  }
+
+  const api = {
+    // ── overview ─────────────────────────────────────────────────────────
+    state() {
+      const me = profile.me();
+      return {
+        me: { name: me.name, emails: me.emails, configured: me.configured },
+        language: language.preference(), backend: llmClient.backend(), model: llmClient.describeBackend(),
+        listening: live ? { mode: live.mode, title: live.title, startedAt: live.startedAt } : null,
+        platform: process.platform,
+      };
+    },
+
+    home() {
+      const open = records.listFollowUps({ status: "open", now });
+      const pick = (d) => open.filter((f) => f.direction === d).map(followUp);
+      let mail = null;
+      try { mail = mailNow(); } catch {}
+      const h = now().getHours();
+      return {
+        greeting: h < 12 ? "morning" : h < 17 ? "afternoon" : "evening",
+        stats: records.stats({ now }),
+        dena: pick("mine"), lena: pick("theirs"), unassigned: pick("unassigned"),
+        mail: mail && {
+          syncedAt: mail.syncedAt,
+          needsReply: mail.needsReply.slice(0, 6).map((m, i) => ({ ...m, n: i + 1 })), needsReplyTotal: mail.needsReply.length,
+          waitingOn: mail.waitingOn.slice(0, 6).map((m, i) => ({ ...m, n: i + 1 })), waitingTotal: mail.waitingOn.length,
+          calendar: mail.calendar, stats: { received: mail.stats.received, sent: mail.stats.sent, unread: mail.stats.unread, medianReplyHours: mail.stats.medianReplyHours, perDay: mail.stats.perDay, topFrom: mail.stats.topFrom.slice(0, 4), topTo: mail.stats.topTo.slice(0, 4) },
+        },
+        meetings: records.listRecords().filter((r) => r.kind === "meeting").slice(0, 4).map((r) => ({ id: r.id, title: r.title, date: r.date, summary: r.summary })),
+        habits: habits.pending().map((x) => ({ id: x.id, text: habits.describe(x) })),
+        interrupted: transcripts.unfinished().map((t) => ({ id: t.id, title: t.title, startedAt: t.startedAt })),
+      };
+    },
+
+    // ── ledger (follow-ups both ways) ────────────────────────────────────
+    ledger({ status = "open" } = {}) {
+      const all = records.listFollowUps({ status, now }).map(followUp);
+      return { dena: all.filter((f) => f.direction === "mine"), lena: all.filter((f) => f.direction === "theirs"), unassigned: all.filter((f) => f.direction === "unassigned"), others: all.filter((f) => f.direction === "others"), stats: records.stats({ now }) };
+    },
+    addItem({ direction = "mine", who, what, due } = {}) {
+      const r = records.addFollowUp({ direction, who: who || null, what, due: due || null });
+      if (r.error) throw new Error(r.error);
+      return { item: followUp({ ...r.followUp, when: null }), duplicate: !!r.duplicate, dateNotUnderstood: !!(due && !r.followUp.due) };
+    },
+    done(id) { const r = records.markDone(id); if (r.error) throw new Error(r.error); return true; },
+    reopen(id) { const r = records.reopen(id); if (r.error) throw new Error(r.error); return true; },
+    async chaseDraft(id) {
+      const g = records.getFollowUp(id);
+      if (g.error) throw new Error(g.error);
+      const f = g.followUp;
+      const lang = language.preference() === "auto" ? "en" : language.preference();
+      const r = await llmClient.structured({
+        system: "Write a short, polite reminder email asking someone for something they owe the user. Friendly, specific, no guilt-tripping, no invented facts. " + language.instruction(lang),
+        prompt: `Person: ${f.who}\nWhat they owe: ${f.what}\n${f.due ? `It was due: ${f.due}\n` : ""}From: ${f.sourceTitle || "a meeting"}\nReturn subject and body.`,
+        schema: { type: "object", required: ["subject", "body"], properties: { subject: { type: "string" }, body: { type: "string" } } },
+        schemaName: "chaser_email", maxTokens: 600,
+      });
+      return { to: require("./commands").lookupEmail(f.who) || "", subject: r.subject, body: r.body, language: lang };
+    },
+    // Saving a draft is what the button you clicked says it does, so the click is the approval.
+    async saveDraft({ to = "", cc = "", subject = "", body = "", replyTo = null } = {}) {
+      return outlook.createDraft({ to, cc, subject, body, replyTo, approve: async () => true });
+    },
+
+    // ── meetings ─────────────────────────────────────────────────────────
+    meetings() {
+      return {
+        meetings: records.listRecords().filter((r) => r.kind === "meeting").map((r) => ({ id: r.id, title: r.title, date: r.date, summary: r.summary, language: r.language, source: r.source })),
+        recordings: transcripts.list({ limit: 50 }).map((t) => ({ id: t.id, title: t.title, status: t.status, startedAt: t.startedAt, recordId: t.recordId || null })),
+      };
+    },
+    meeting(id) {
+      const r = records.getRecord(id);
+      if (!r) throw new Error("no such meeting");
+      const items = records.listFollowUps({ status: "all", now }).filter((f) => f.sourceId === id).map(followUp);
+      const a = MC.normalize(r.analysis || {});
+      return {
+        id: r.id, title: r.title, date: r.date, summary: r.summary, language: r.language, attendees: a.attendees, decisions: a.decisions, discussed: a.discussed,
+        notifications: a.notifications, items, notes: MC.renderNotes(a), transcriptPath: r.transcriptPath || null,
+        habitOffers: habits.forMeeting(r.title).map((h) => ({ id: h.id, label: h.label })),
+      };
+    },
+    async analyzeText({ text, title = "pasted transcript" } = {}) {
+      if (!text || text.trim().length < 20) throw new Error("paste a longer transcript");
+      const t = transcripts.saveCopy(text, { title, source: "pasted" });
+      return analyzeAndSave(text, { source: "pasted transcript", transcriptPath: t.file, transcriptId: t.id });
+    },
+    async importTranscript(file) {
+      const text = transcripts.readTranscriptFile(file);
+      if (!text || text.trim().length < 20) throw new Error("that file has no transcript text");
+      const t = transcripts.saveCopy(text, { title: path.basename(file, path.extname(file)), source: `file ${path.basename(file)}` });
+      return analyzeAndSave(text, { source: `file ${path.basename(file)}`, transcriptPath: t.file, transcriptId: t.id });
+    },
+    async analyzeRecording(id) {
+      const text = transcripts.read(id);
+      if (!text || text.trim().length < 20) throw new Error("that recording is empty");
+      return analyzeAndSave(text, { source: "recording", transcriptPath: path.join(transcripts.root(), id, "transcript.txt"), transcriptId: id });
+    },
+    async draftNotifications(recordId) {
+      const r = records.getRecord(recordId);
+      if (!r || !r.analysis) throw new Error("no such meeting");
+      const lang = language.preference() === "auto" ? r.language || "en" : language.preference();
+      const out = await cap.meetingExtras.draftNotifications(r.analysis, { language: lang });
+      const lookup = require("./commands").lookupEmail;
+      return out.messages.map((m) => ({ ...m, to: lookup(m.who) || "", subject: `${r.title} — update` }));
+    },
+    recapDraft(recordId) {
+      const r = records.getRecord(recordId);
+      if (!r) throw new Error("no such meeting");
+      const lookup = require("./commands").lookupEmail;
+      const to = (r.attendees || []).map((a) => a.email || lookup(a.name)).filter((e) => e && !profile.isMe(e));
+      return { to: [...new Set(to)].join("; "), subject: `${r.title} — notes & action items`, body: MC.renderNotes(r.analysis || {}) };
+    },
+    calendarFile(recordId) {
+      const r = records.getRecord(recordId);
+      const events = MC.toCalendarEvents(r.analysis || {});
+      if (!events.length) throw new Error("this meeting has no dated items");
+      const dest = path.join(require("./paths").outDir(), `${r.title.replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 40) || "meeting"}.ics`);
+      require("../work/calendar").writeIcs(dest, events, { name: r.title });
+      return dest;
+    },
+
+    // ── the microphone: only between your click and stop ───────────────
+    startMeeting({ title = "Meeting" } = {}) {
+      if (live) throw new Error(`already listening (${live.mode})`);
+      const t = transcripts.start({ title, source: "mic" });
+      live = { mode: "meeting", title, startedAt: now().toISOString(), transcript: t };
+      emit("listen", { state: "starting", mode: "meeting", title, startedAt: live.startedAt });
+      const maxMin = Number(process.env.FRIDAY_MAX_MEETING_MIN) || 180;
+      live.timer = setTimeout(() => api.stopListening().catch(() => {}), maxMin * 60000);
+      live.handle = listenImpl.startContinuous({
+        onReady: () => emit("listen", { state: "live", mode: "meeting", title, startedAt: live && live.startedAt }),
+        onText: (text) => { t.append(text); emit("heard", { text }); },
+      });
+      live.handle.done.then((r) => { if (live && live.transcript === t && !r.ok) { emit("error", { message: "the microphone stopped: " + (r.error || "unknown") + " — what was heard is saved" }); api.stopListening().catch(() => {}); } });
+      return { transcriptId: t.id, file: t.file };
+    },
+    // Stop listening. A meeting is then analysed (unless analyse:false).
+    async stopListening({ analyse = true } = {}) {
+      if (!live) return { stopped: false };
+      const cur = live; live = null;
+      clearTimeout(cur.timer);
+      try { cur.handle && cur.handle.stop(); } catch {}
+      emit("listen", { state: "stopped", mode: cur.mode });
+      if (cur.mode !== "meeting") return { stopped: true };
+      const text = cur.transcript.text();
+      cur.transcript.finish();
+      if (text.trim().length < 20) return { stopped: true, analysed: false, reason: "didn't catch enough to work with", transcriptId: cur.transcript.id };
+      if (!analyse || !configured()) return { stopped: true, analysed: false, transcriptId: cur.transcript.id };
+      const r = await analyzeAndSave(text, { title: cur.title, source: "live meeting (mic)", transcriptPath: cur.transcript.file, transcriptId: cur.transcript.id });
+      return { stopped: true, analysed: true, ...r };
+    },
+    async speakCommand() {
+      if (live) throw new Error(`already listening (${live.mode})`);
+      live = { mode: "command", title: "Speak a command", startedAt: now().toISOString() };
+      emit("listen", { state: "live", mode: "command", startedAt: live.startedAt });
+      try {
+        const text = await listenImpl.listenOnce({ timeoutSec: 12 });
+        return { text };
+      } finally { if (live && live.mode === "command") { live = null; emit("listen", { state: "stopped", mode: "command" }); } }
+    },
+
+    // ── mail ─────────────────────────────────────────────────────────────
+    async mailSync() {
+      const c = await outlook.sync();
+      const ins = mailNow();
+      return { received: c.inbox.length, sent: c.sent.length, calendar: c.calendar.length, needsReply: ins.needsReply.length, waitingOn: ins.waitingOn.length };
+    },
+    mail() {
+      const ins = mailNow();
+      if (!ins) return null;
+      return { syncedAt: ins.syncedAt, needsReply: ins.needsReply, waitingOn: ins.waitingOn, calendar: ins.calendar, stats: ins.stats };
+    },
+    async draftReply({ id, intent = "" } = {}) {
+      const x = lastMail.needsReply.find((m) => m.id === id) || (mailNow() && lastMail.needsReply.find((m) => m.id === id));
+      if (!x) throw new Error("that mail is no longer waiting on you — sync again");
+      const thread = mailInsights.threadText(outlook.load(), x.conv, x.id);
+      const lang = language.preference() === "auto" ? x.language : language.preference();
+      const d = await cap.mail.draftReply(thread, { intent, language: lang });
+      return { replyTo: x.id, subject: x.subject, body: d.body, language: lang, to: x.fromEmail };
+    },
+    track({ id, kind = "reply" } = {}) {
+      const list = kind === "waiting" ? lastMail.waitingOn : lastMail.needsReply;
+      const x = list.find((m) => m.id === id);
+      if (!x) throw new Error("sync mail again first");
+      const r = kind === "waiting"
+        ? records.addFollowUp({ direction: "theirs", who: x.who, what: `reply on "${x.subject}"`, due: x.deadline, channel: "email", source: "mail", ref: x.id, subject: x.subject })
+        : records.addFollowUp({ direction: "mine", who: x.from, what: `reply to "${x.subject}"`, due: x.deadline, channel: "email", source: "mail", ref: x.id, subject: x.subject });
+      return { id: r.followUp.id, duplicate: !!r.duplicate };
+    },
+
+    // ── habits ───────────────────────────────────────────────────────────
+    habits() {
+      habits.refresh();
+      return habits.loadHabits().filter((h) => h.status !== "declined").map((h) => ({ id: h.id, status: h.status, label: h.label, keyword: h.keyword, text: habits.describe(h) }));
+    },
+    decideHabit(id, yes) { const r = habits.decide(id, !!yes); if (r.error) throw new Error(r.error); return true; },
+    async runHabit(habitId, recordId) {
+      const h = habits.loadHabits().find((x) => x.id === habitId && x.status === "approved");
+      if (!h) throw new Error("that habit isn't approved");
+      if (h.sig === "mail:recap") return { kind: "draft", draft: api.recapDraft(recordId) };
+      if (h.sig.startsWith("mail:to:")) return { kind: "draft", draft: { ...api.recapDraft(recordId), to: h.sig.slice(8) } };
+      if (h.sig.startsWith("file:")) return { kind: "file", path: h.sig.slice(5) };
+      if (h.sig === "cmd:draft notifications") return { kind: "notifications", messages: await api.draftNotifications(recordId) };
+      return { kind: "command", result: await api.command(h.sig.replace(/^cmd:/, "")) };
+    },
+
+    // ── files ────────────────────────────────────────────────────────────
+    readFile(file) {
+      const p = path.resolve(file);
+      if (!require("../desktop/fileOps").withinAllowed(p)) throw new Error("that's outside the folders Friday may read");
+      const ext = path.extname(p).toLowerCase();
+      const text = files.OFFICE_EXT.has(ext) ? require("../work/documents").read(p).text : fs.readFileSync(p, "utf8");
+      return { path: p, name: path.basename(p), office: files.OFFICE_EXT.has(ext), text: text.slice(0, 200000), truncated: text.length > 200000 };
+    },
+    previewEdit(file, op) { const r = files.preview(file, op); if (r.error) throw new Error(r.error); return { path: r.path, diff: r.diff, changed: r.changed }; },
+    // "Apply change" after seeing the diff is the approval; keepBackup is the checkbox.
+    async applyEdit(file, op, { keepBackup = true } = {}) {
+      const r = await files.edit(file, op, { approve: async () => true, keepBackup: async () => keepBackup });
+      if (r.error) throw new Error(r.error);
+      return { path: r.path, backupId: r.backup ? r.backup.id : null };
+    },
+    async openForEdit(file) { const r = await files.openForEdit(file, { approve: async () => true }); if (r.error) throw new Error(r.error); return { backupId: r.backup.id }; },
+    async removeFile(file) { const r = await files.remove(file, { approve: async () => true }); if (r.error) throw new Error(r.error); return { backupId: r.backup.id }; },
+    backups() { return files.list().map((b) => ({ id: b.id, original: b.original, name: path.basename(b.original), at: b.at, reason: b.reason, status: b.status, bytes: b.bytes })); },
+    async restore(id) { const r = await files.restore(id, { approve: async () => true }); if (r.error) throw new Error(r.error); return { path: r.path }; },
+    async deleteBackup(id) { const r = await files.deleteBackup(id, { approve: async () => true }); if (r.error) throw new Error(r.error); return true; },
+    roots() { return require("../sandbox/fileAccess").allowedRoots().filter((r) => fs.existsSync(r)); },
+
+    // ── settings ─────────────────────────────────────────────────────────
+    async settings() {
+      const p = profile.load(), me = profile.me();
+      return { name: me.name, emails: me.emails, aliases: me.aliases, language: language.preference(), backend: llmClient.backend(), ollama: await llmClient.ollamaStatus(), ollamaModel: p.ollamaModel || null, envLocked: { name: !!process.env.FRIDAY_ME_NAME, language: !!process.env.FRIDAY_LANG && process.env.FRIDAY_LANG !== "auto", model: !!process.env.FRIDAY_OLLAMA_MODEL } };
+    },
+    saveSettings({ name, emails, language: lang, ollamaModel } = {}) {
+      const patch = {};
+      if (name != null) patch.name = String(name).trim();
+      if (emails != null) patch.emails = String(emails).split(/[\s,;]+/).filter((e) => /@/.test(e)).map((e) => e.toLowerCase());
+      if (lang != null) patch.language = ["en", "hi", "hinglish"].includes(lang) ? lang : null;
+      if (ollamaModel != null) patch.ollamaModel = String(ollamaModel).trim() || null;
+      profile.save(patch);
+      return api.state();
+    },
+
+    // ── the command bar: anything Friday understands ────────────────────
+    async command(text, { confirm = approve } = {}) {
+      const msg = language.normalizeCommand(String(text || "").trim());
+      if (/^(hear|listen to|record)\b.*\b(meeting|call)\b/i.test(msg)) { api.startMeeting({ title: msg.replace(/^.*?\b(meeting|call)\b\s*/i, "") || "Meeting" }); return { lines: [{ kind: "meta", text: "Listening — press Stop when the meeting ends." }] }; }
+      const io = { confirm: async (q) => !!(await confirm({ action: String(q).replace(/\s*\(y\/[nN]\)\s*$/, "") })), readLine: async () => "" };
+      const out = await require("../../scripts/friday").runCommand(msg, cap, { configured: configured(), history, io });
+      return out;
+    },
+  };
+  return api;
+}
+
+module.exports = { createAppApi };

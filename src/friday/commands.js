@@ -155,7 +155,7 @@ async function handle(message, cap, ctx, io) {
   if (/^(mail|email|outlook) sync$|^sync (mail|outlook|email)$/.test(low)) {
     meta("reading Outlook (Inbox, Sent Items, Calendar) — this can take a minute…");
     try {
-      const c = outlook.sync();
+      const c = await outlook.sync();
       const ins = mailInsights.analyze(c, { me: profile.me() });
       session.needsReply = ins.needsReply; session.waitingOn = ins.waitingOn;
       say(`synced ${c.inbox.length} received + ${c.sent.length} sent mails (last ${c.days} days), ${c.calendar.length} calendar items.\n` +

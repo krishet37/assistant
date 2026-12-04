@@ -7,8 +7,9 @@
   "engines": {
     "node": ">=18.0.0"
   },
-  "main": "scripts/friday.js",
+  "main": "ui/app-main.js",
   "scripts": {
+    "app": "electron ui/app-main.js",
     "start": "node scripts/friday.js",
     "friday": "node scripts/friday.js",
     "test": "node scripts/run-tests.js",

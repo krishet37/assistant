@@ -88,7 +88,7 @@ function createServer() {
     if (u.pathname === "/dashboard") {
       try {
         const D = require("../src/work/dashboard");
-        const lang = u.searchParams.get("lang") || undefined;
+        const lang = "en";
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
         res.end(D.renderHtml(D.build(), lang ? { lang } : {}));
       } catch (e) { res.writeHead(500); res.end("dashboard error: " + e.message); }
