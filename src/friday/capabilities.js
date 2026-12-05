@@ -338,7 +338,71 @@ function createCapabilities({ llm = require("../llm/client"), approve = async ()
     sinceLookAway: (opts = {}) => { const d = require("../work/screenDiff").sinceLookAway(require("../desktop/screenMemory").load(), opts); return { ...d, text: require("../work/screenDiff").render(d) }; },
   };
 
+  // ── Ported helpful skills from Sergio (moat stays out) ──
+  const explain = {
+    it: (input, o = {}) => require("../work/explain").explain(input, { llm, ...o }),
+    factCheck: (claim, o = {}) => require("../work/explain").factCheck(claim, o),
+  };
+  const autofill = {
+    setProfile: (p) => require("../desktop/autofill").setProfile(p),
+    getProfile: () => require("../desktop/autofill").getProfile(),
+    match: (f) => require("../desktop/autofill").matchFields(f),
+    run: (window, o = {}) => require("../desktop/autofill").autofill(window, { perceive: (x) => require("../desktop/uia").perceive(x), act: (a) => require("../desktop/uia").act(a), approve: o.approve || approve, ...o }),
+  };
+  const _undoStack = require("../desktop/undoStack").createUndoStack();
+  const undo = { record: (o) => _undoStack.record(o), last: () => _undoStack.undo(), lastMinutes: (m) => _undoStack.undoLastMinutes(m), list: (o) => _undoStack.list(o) };
+  const deferred = {
+    queue: (o) => require("../desktop/deferredTasks").queue(o),
+    due: (s, o) => require("../desktop/deferredTasks").due(s, o),
+    tick: (s, o = {}) => require("../desktop/deferredTasks").tick(s, { run: (g) => desktopDo(g), ...o }),
+    list: (o) => require("../desktop/deferredTasks").list(o),
+    cancel: (id) => require("../desktop/deferredTasks").cancel(id),
+  };
+  const gestures = {
+    map: () => require("../desktop/gestureControl").DEFAULT_GESTURES,
+    controller: (o = {}) => require("../desktop/gestureControl").createGestureController({ approve: o.approve || approve, execute: async (a) => { if (a.action === "shortcut") return require("../desktop/keyboard").press({ combo: a.keys, approve: async () => true }); if (a.action === "scroll") return require("../desktop/mouse").scroll({ direction: a.dir }); return { ok: true }; }, ...o }),
+    handle: (g, o = {}) => gestures.controller(o).handle(g),
+  };
+  const attention = { tracker: (o) => require("../desktop/attention").createAttention(o) };
+  const audio = {
+    classify: (s) => require("../desktop/audioIntel").classify(s),
+    spot: (t, k) => require("../desktop/audioIntel").spot(t, k),
+    detectEvents: (p, c) => require("../desktop/audioIntel").detectEvents(p, c),
+    transcribe: (o = {}) => require("../desktop/audioIntel").transcribe({ listen: (x) => require("../desktop/listen").transcribe(x), ...o }),
+    monitor: (o) => require("../desktop/audioIntel").createAudioMonitor(o),
+  };
+  const _regionWatch = require("../desktop/regionWatcher").createRegionWatch();
+  const regionWatch = {
+    watch: ({ name, window, element, until } = {}) => _regionWatch.add({ name: name || element, until: until || null, read: async () => { const p = await require("../desktop/uia").perceive({ window }); const el = (p.elements || []).find((e) => String(e.name || "").toLowerCase().includes(String(element || "").toLowerCase())); return el ? (el.value || el.name || "") : ""; } }),
+    tick: () => _regionWatch.tick(), list: () => _regionWatch.list(), unwatch: (n) => _regionWatch.remove(n),
+  };
+  const _triage = require("../desktop/notificationTriage").createTriage();
+  const notifications = { ingest: (n) => _triage.ingest(n), focus: (on) => _triage.setFocus(on), flush: () => _triage.flush(), summary: () => _triage.summary() };
+  const anomalyWatch = {
+    observe: (o = {}) => { let snap = o.snapshot; if (!snap) { try { const pc = require("../desktop/processControl").topMemory({ limit: 60 }); const wins = require("../desktop/windowControl").list(); snap = { processes: (pc.processes || []).map((p) => p.name || p).filter(Boolean), windows: (wins.windows || []).map((w) => w.title).filter(Boolean) }; } catch { snap = { processes: [], windows: [] }; } } return require("../desktop/anomalyWatch").observe(snap, o); },
+    detect: (s, o) => require("../desktop/anomalyWatch").detect(s, undefined, o), reset: () => require("../desktop/anomalyWatch").reset(),
+  };
+  const lifeLog = (q, o = {}) => require("../work/lifeLog").search(q, o);
+  const _qcFile = (st) => require("../work/quickCapture").file(st, { addFollowUp: (o) => require("../work/records").addMailFollowUp(o) });
+  const quickCapture = {
+    structure: (t) => require("../work/quickCapture").structure(t, { llm }),
+    hear: async (o = {}) => { const r = await require("../work/quickCapture").fromVoice({ transcribe: (x) => require("../desktop/listen").transcribe(x), llm, ...o }); if (r.ok && o.file !== false) r.filed = _qcFile(r); return r; },
+    file: _qcFile,
+  };
+  const peopleTimeline = { of: (n) => require("../work/peopleTimeline").timeline(n), render: (tl) => require("../work/peopleTimeline").render(tl) };
+  const organizeByTopic = {
+    plan: async (dir) => { const fs = require("fs"), p = require("path"); const names = fs.readdirSync(dir).filter((n) => { try { return fs.statSync(p.join(dir, n)).isFile(); } catch { return false; } }).map((n) => ({ name: n })); return require("../work/semanticOrganizer").plan(names, { llm }); },
+    apply: (pl, dir, o = {}) => require("../work/semanticOrganizer").apply(pl, dir, { approve: o.approve || approve, ...o }),
+  };
+  const voiceComposer = { learn: (s) => require("../work/voiceComposer").learn(s), style: () => require("../work/voiceComposer").getStyle(), draft: (b, o = {}) => require("../work/voiceComposer").draft(b, { llm, ...o }) };
+  const expenses = {
+    logReceipt: (t) => require("../work/expenseLedger").fromReceipt(t, { extract: (x) => require("../work/docExtract").extractInvoice(x, { llm }) }),
+    add: (e) => require("../work/expenseLedger").add(e), report: (o) => require("../work/expenseLedger").report(o), list: (o) => require("../work/expenseLedger").list(o),
+  };
+
   return {
+    explain, autofill, undo, deferred, gestures, attention, audio, regionWatch, notifications, anomalyWatch,
+    lifeLog, quickCapture, peopleTimeline, organizeByTopic, voiceComposer, expenses,
     operateApp, manageWindows, processControl, openApp, closeApp, layouts, desktopDo,
     seeScreen, systemInfo, networkInfo,
     meeting, followups, contacts, recallAll, mail, scheduling, docExtract, pdfForms, meetingExtras, operateReliability, jarvis, autopilot, screenCopilot, liveCaption,
