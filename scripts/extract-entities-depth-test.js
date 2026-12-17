@@ -47,5 +47,17 @@ T("counts and total reflect what was found", () => { const r = E.extract("a@x.co
 T("type filtering returns only the asked kinds", () => { const r = E.extract("a@x.com https://y.com @z", { types: ["email"] }); assert.ok(r.email && !r.url && !r.handle); });
 T("empty/whitespace input → total 0", () => assert.strictEqual(E.extract("   ").total, 0));
 
+// ── India money markers + dotted cards (gaps found + closed this pass) ───────
+const money = (t) => E.extract(t, { types: ["money"] }).money || [];
+const card = (t) => E.extract(t, { types: ["card"] }).card || [];
+T("'Rs 5,000' is extracted as money (was missed)", () => assert.deepStrictEqual(money("pay Rs 5,000 now"), ["Rs 5,000"]));
+T("'Rs. 2,50,000' (dot + Indian grouping) is money", () => assert.deepStrictEqual(money("cost Rs. 2,50,000"), ["Rs. 2,50,000"]));
+T("'Rs5k' shorthand is money", () => assert.deepStrictEqual(money("Rs5k budget"), ["Rs5k"]));
+T("'Mrs 500' does NOT false-trigger the Rs marker", () => assert.strictEqual(money("Mrs 500 came").length, 0));
+T("existing currency words still work", () => { assert.ok(money("500 INR").length && money("pay ₹5,000").length && money("5 dollars").length); });
+T("a DOT-separated card is now extracted", () => assert.deepStrictEqual(card("4111.1111.1111.1111"), ["4111111111111111"]));
+T("space and dot cards normalise to the same digits", () => assert.deepStrictEqual(card("4111 1111 1111 1111"), card("4111.1111.1111.1111")));
+T("a non-Luhn 16-digit number is still not a card", () => assert.strictEqual(card("1234 5678 9012 3456").length, 0));
+
 console.log(`\n${fail ? "" : "OK — "}${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

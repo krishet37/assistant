@@ -9,10 +9,14 @@ const PATTERNS = {
   handle: /(?:^|[^\w@])@([a-z0-9_]{2,30})\b/gi,
   hashtag: /(?:^|[^\w#])#([a-z0-9_]{2,50})\b/gi,
   phone: /(?:\+?\d{1,3}[\s-]?)?(?:\(\d{2,4}\)[\s-]?)?\d{3,5}[\s-]?\d{3,5}(?:[\s-]?\d{2,4})?/g,
-  money: /(?:[$₹€£¥]\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:k|m|bn|cr|lakh|crore))?|\b\d[\d,]*(?:\.\d+)?\s?(?:usd|inr|eur|gbp|rupees|dollars)\b)/gi,
+  // money: currency symbol OR "Rs"/"Rs." prefix (the everyday Indian marker) OR a
+  // trailing currency word. "Rs" is \b-guarded so "Mrs"/"cars" don't trip it.
+  money: /(?:[$₹€£¥]\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:k|m|bn|cr|lakh|crore))?|\brs\.?\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:k|m|bn|cr|lakh|crore))?|\b\d[\d,]*(?:\.\d+)?\s?(?:usd|inr|eur|gbp|rupees|dollars)\b)/gi,
   date: /\b(?:\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}|\d{4}-\d{2}-\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:,?\s+\d{4})?)\b/gi,
   ipv4: /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g,
-  card: /\b(?:\d[ -]?){13,19}\b/g,
+  // card: 13-19 digits separated by space/hyphen/DOT (dotted cards were missed), and
+  // the pattern ends on a digit so a trailing separator isn't swallowed.
+  card: /\b\d(?:[ .-]?\d){12,18}\b/g,
 };
 
 const luhnOk = (s) => {
@@ -39,7 +43,7 @@ function extract(text, { types } = {}) {
       let val = (m[1] !== undefined ? m[1] : m[0]).trim();
       if (kind === "url") val = val.replace(/[.,;:!?)\]]+$/, ""); // drop trailing punctuation
       if (kind === "phone") { if (String(val).replace(/\D/g, "").length < 7) continue; }
-      if (kind === "card") { if (!luhnOk(val)) continue; val = val.replace(/[ -]/g, ""); }
+      if (kind === "card") { if (!luhnOk(val)) continue; val = val.replace(/[ .-]/g, ""); }
       if (kind === "handle" || kind === "hashtag") val = (kind === "handle" ? "@" : "#") + val;
       const key = val.toLowerCase();
       if (seen.has(key)) continue;
