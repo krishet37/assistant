@@ -63,5 +63,20 @@ T("'Done' → done, no date", () => { const r = tl("Done"); assert.strictEqual(r
 T("an Excel serial becomes a real date", () => { const r = tl(46000); assert.strictEqual(r.kind, "date"); assert.ok(/^20\d\d-\d\d-\d\d$/.test(r.due)); });
 T("unparseable cell is kept as text, empty is none", () => { assert.strictEqual(tl("TBD discuss later").kind, "text"); assert.strictEqual(tl("").kind, "none"); });
 
+// ── day-of-month + worded durations (gaps found + closed this pass) ──────────
+// "by the 15th" everyday phrasing returned null before; now it resolves to the next
+// time that day comes round. today = Thu 2026-12-17.
+T("'the 20th' → this month (still ahead)", () => assert.strictEqual(due("the 20th"), "2026-12-20"));
+T("'the 17th' → today", () => assert.strictEqual(due("the 17th"), "2026-12-17"));
+T("'15th' already gone this month → next month", () => assert.strictEqual(due("15th"), "2027-01-15"));
+T("'the 1st' (passed) → 1st of next month", () => assert.strictEqual(due("the 1st"), "2027-01-01"));
+T("'the 31st' → end of this month", () => assert.strictEqual(due("the 31st"), "2026-12-31"));
+T("a bare ambiguous '15' (no 'the'/ordinal) stays null", () => assert.strictEqual(due("15"), null));
+T("'in a week' → +7 days", () => assert.strictEqual(due("in a week"), "2026-12-24"));
+T("'in a day' → tomorrow", () => assert.strictEqual(due("in a day"), "2026-12-18"));
+T("'ek hafte' (Hinglish one week) → +7 days", () => assert.strictEqual(due("ek hafte"), "2026-12-24"));
+T("findDue pulls 'by the 20th' out of a sentence", () => assert.strictEqual(find("please submit by the 20th"), "2026-12-20"));
+T("findDue pulls 'the 1st' after 'deadline is'", () => assert.strictEqual(find("deadline is the 1st"), "2027-01-01"));
+
 console.log(`\n${fail ? "" : "OK — "}${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

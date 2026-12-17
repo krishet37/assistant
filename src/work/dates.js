@@ -64,6 +64,24 @@ function parseDue(text, { today, order = process.env.FRIDAY_DATE_ORDER || "dmy" 
   // in N days / weeks ; N din (mein) ; N दिन
   m = s.match(/^(?:in |within )?(\d{1,3}) ?(day|days|din|दिन|week|weeks|hafte|हफ्ते)(?: (?:mein|me|में|time))?$/);
   if (m) { const n = +m[1]; return iso(addDays(t0, /week|hafte|हफ्ते/.test(m[2]) ? n * 7 : n)); }
+  // "in a/an/one day|week" (worded, not numeric)
+  m = s.match(/^(?:in |within )?(?:a|an|one|ek|एक) (day|din|दिन|week|hafte|हफ्ते)(?: (?:mein|me|में|time))?$/);
+  if (m) return iso(addDays(t0, /week|hafte|हफ्ते/.test(m[1]) ? 7 : 1));
+
+  // bare day-of-month: "the 15th", "15th", "by the 20th" -> the NEXT time that day
+  // of the month comes round (this month if it's still today-or-ahead, else next
+  // month). Needs "the" or an ordinal so a bare, ambiguous "15" isn't grabbed.
+  m = s.match(/^(?:the )?(\d{1,2})(?:st|nd|rd|th)$/) || s.match(/^the (\d{1,2})$/);
+  if (m) {
+    const day = +m[1];
+    let d = real(t0.getFullYear(), t0.getMonth() + 1, day);
+    if (!d || d < t0) { // already gone this month (or no such day) -> roll to next month
+      const ny = t0.getMonth() === 11 ? t0.getFullYear() + 1 : t0.getFullYear();
+      const nm = t0.getMonth() === 11 ? 1 : t0.getMonth() + 2;
+      d = real(ny, nm, day);
+    }
+    return d ? iso(d) : null;
+  }
 
   // weekday, optionally "this"/"next"/"coming"/"agle"
   m = s.match(/^(?:this |next |coming |agle |अगले )?([a-zऀ-ॿ]+)(?: ko| tak| तक)?$/);
