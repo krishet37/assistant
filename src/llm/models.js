@@ -22,7 +22,8 @@ const PRICES = {
 
 // These models reject a FORCED tool call (tool_choice {type:"tool"|"any"} -> 400).
 // structured() asks for the tool in "auto" mode on them and verifies it came back.
-const NO_FORCED_TOOL = new Set(["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-fable-5-2"]);
+// Haiku 5.5 also always thinks, so it takes the same auto path (it works on any model).
+const NO_FORCED_TOOL = new Set(["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-1", "claude-fable-5-2"]);
 
 // Thinking is always on for these, so replies need headroom for thinking tokens.
 // Output is billed for tokens used, not for max_tokens, so headroom is free.

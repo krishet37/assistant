@@ -18,6 +18,8 @@ const transcripts = require("../work/transcripts");
 const habits = require("../work/habits");
 const files = require("../work/safeEdit");
 const outlook = require("../work/outlook");
+const MA = require("../work/meetingAttendees");
+const MS = require("../work/meetingStats");
 const mailInsights = require("../work/mailInsights");
 const profile = require("./profile");
 const language = require("./language");
@@ -34,8 +36,14 @@ function questionForMe(line) {
   return asks && (/\byou\b|\baap\b|\btum\b/i.test(t) || (name && new RegExp(`\\b${name}\\b`, "i").test(t)));
 }
 
+// read aloud while Friday learns your voice: varied sounds, ~20 s at a normal pace
+const ENROL_SCRIPT = "Hi, this is my normal speaking voice. I'm reading this so Friday can tell me apart from other people in a meeting. " +
+  "The quick brown fox jumps over the lazy dog. We moved the review to Thursday at four, and I'll send the updated numbers before then. " +
+  "Could you check whether the budget for the pilot is still twelve lakh?";
+
 function createAppApi({ cap, emit = () => {}, approve = async () => false, listenImpl = require("../desktop/listen"), now = () => new Date() } = {}) {
   let live = null; // { mode, title, startedAt, handle, transcript }
+  let lastMeeting = null; // the meeting just stopped: its speakers can still be renamed
   const history = [];
   const configured = () => llmClient.isConfigured();
   const lastMail = { needsReply: [], waitingOn: [] };
@@ -58,9 +66,9 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
 
   // A name the user typed wins over the title the AI makes up.
   const GENERIC_TITLE = /^\s*(meeting|pasted transcript|recording|untitled)?\s*$/i;
-  async function analyzeAndSave(text, { title = "", source, transcriptPath, transcriptId, workspace, lockWorkspace = false } = {}) {
+  async function analyzeAndSave(text, { title = "", source, transcriptPath, transcriptId, workspace, lockWorkspace = false, context = "" } = {}) {
     if (!configured()) throw new Error("set up the AI model first (Settings)");
-    const analysis = await MC.analyze(text, { onProgress: (p) => emit("progress", { label: "Reading the meeting", ...p }) });
+    const analysis = await MC.analyze(text, { context, onProgress: (p) => emit("progress", { label: "Reading the meeting", ...p }) });
     const userTitle = GENERIC_TITLE.test(title || "") ? null : String(title).trim();
     if (userTitle) analysis.title = userTitle;
     const saved = records.saveMeeting(analysis, { source, transcriptPath, workspace: workspace || ws.current(), title: userTitle, lockWorkspace });
@@ -238,6 +246,14 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
       const lookup = require("./commands").lookupEmail;
       return out.messages.map((m) => ({ ...m, to: lookup(m.who) || "", subject: `${r.title} — update` }));
     },
+    // one recap per person from the ledger (no model): what they owe you, what you
+    // owe them. Unnamed voices are listed as blocked until named.
+    recapsByPerson(recordId) {
+      const r = recordId ? records.getRecord(recordId) : records.lastMeeting();
+      if (!r) throw new Error("no such meeting");
+      const fus = records.listFollowUps({ status: "all", now }).filter((f) => f.sourceId === r.id);
+      return { recordId: r.id, title: r.title, drafts: require("../work/meetingRecap").drafts(fus, { meName: profile.me().name || "Me", title: r.title, date: r.date, lookup: require("./commands").lookupEmail }) };
+    },
     recapDraft(recordId) {
       const r = records.getRecord(recordId);
       if (!r) throw new Error("no such meeting");
@@ -255,11 +271,19 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
     },
 
     // ── the microphone: only between your click and stop ───────────────
-    startMeeting({ title = "Meeting", workspace, brief } = {}) {
+    startMeeting({ title = "Meeting", workspace, brief, event } = {}) {
       if (live) throw new Error(`already listening (${live.mode})`);
+      // the Outlook meeting happening now: its invitees help name the voices later
+      if (event === undefined) { try { event = MA.currentEvent(((outlook.load() || {}).calendar) || [], now()); } catch { event = null; } }
+      if (event && GENERIC_TITLE.test(title || "") && event.subject) title = String(event.subject).slice(0, 120);
       const t = transcripts.start({ title, source: "mic" });
-      live = { mode: "meeting", title, startedAt: now().toISOString(), transcript: t, workspace: workspace || ws.current(), workspaceChosen: !!workspace, lines: [], brief: brief || null, notes: "" };
-      emit("listen", { state: "starting", mode: "meeting", title, startedAt: live.startedAt });
+      // Speaker separation (who-said-what) needs the call recorder + Whisper. Without
+      // them the meeting still transcribes, but every line is unlabelled — so say so
+      // once, up front, rather than leaving the user wondering why there are no names.
+      const diarizing = listenImpl.kind === "call" && process.env.FRIDAY_DIARIZE !== "0";
+      live = { mode: "meeting", title, startedAt: now().toISOString(), transcript: t, workspace: workspace || ws.current(), workspaceChosen: !!workspace, lines: [], brief: brief || null, notes: "", event: event || null, diarizing };
+      emit("listen", { state: "starting", mode: "meeting", title, startedAt: live.startedAt, diarizing });
+      if (!diarizing) emit("meta", { text: "Heads up: I can't tell voices apart in this meeting (speaker separation needs Whisper set up). I'll transcribe everything, but lines won't be labelled by speaker." });
       const cur = live;
       const maxMin = Number(process.env.FRIDAY_MAX_MEETING_MIN) || 180;
       live.timer = setTimeout(() => api.stopListening().catch(() => {}), maxMin * 60000);
@@ -290,17 +314,52 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
       if (cancel && cur.handle && cur.handle.cancel) { try { await cur.handle.cancel(); } catch {} }
       else if (cur.handle && cur.handle.finish) {
         let lastLeft = -1;
-        try { await cur.handle.finish({ onProgress: ({ left }) => left !== lastLeft && (lastLeft = left, true) && emit("progress", { label: left ? `Finishing the transcript (${left} part${left === 1 ? "" : "s"} left)` : "Finishing the transcript", part: 1, of: 1 }) }); } catch {}
+        try { cur.final = await cur.handle.finish({ onProgress: ({ left }) => left !== lastLeft && (lastLeft = left, true) && emit("progress", { label: left ? `Finishing the transcript (${left} part${left === 1 ? "" : "s"} left)` : "Finishing the transcript", part: 1, of: 1 }) }); } catch {}
         if (cur.mode === "meeting") emit("progress", null);
       }
       else { try { cur.handle && cur.handle.stop(); } catch {} }
       if (cur.mode !== "meeting") return { stopped: true };
+      // who said what, judged once more at the end with the full voice profiles
+      if (cur.final && Array.isArray(cur.final.lines) && cur.final.speakers) {
+        try { fs.writeFileSync(cur.transcript.file, cur.final.lines.map((l) => `${l.speaker ? l.speaker + ": " : ""}${l.text}`).join("\n") + "\n"); } catch {}
+        emit("speakers", cur.final.speakers);
+      }
+      lastMeeting = { handle: cur.handle, transcript: cur.transcript };
+      // a 1:1 from the calendar: the one unnamed voice is the one other invitee
+      let named = [], unheard = [];
+      if (cur.final && cur.final.speakers && cur.event) {
+        const sp = [...(cur.final.speakers.room || []), ...(cur.final.speakers.call || [])];
+        const n = MA.nameSpeakers({ speakers: sp, people: MA.invitees(cur.event) });
+        for (const a of n.auto) { const r = api.renameSpeaker(a.from, a.to); if (r && r.ok) named.push(a); }
+        unheard = n.unheard.filter((p) => !named.some((a) => a.to === p));
+        if (named.length) emit("speakers-named", { named });
+      }
       const text = cur.transcript.text();
-      cur.transcript.finish();
-      if (text.trim().length < 20) return { stopped: true, analysed: false, reason: "didn't catch enough to work with", transcriptId: cur.transcript.id };
-      if (!analyse || !configured()) return { stopped: true, analysed: false, transcriptId: cur.transcript.id };
-      const r = await analyzeAndSave(text, { title: cur.title, source: "live meeting (mic)", transcriptPath: cur.transcript.file, transcriptId: cur.transcript.id, workspace: cur.workspace, lockWorkspace: cur.workspaceChosen });
-      return { stopped: true, analysed: true, ...r };
+      // who spoke how much, and questions put to you that you never answered (local, no model)
+      let insight = null;
+      try { insight = MS.analyse(text, { meName: profile.me().name || "Me" }); if (insight.stats.speakers > 1 || insight.unanswered.length) emit("meeting-insight", { transcriptId: cur.transcript.id, ...insight }); } catch {}
+      cur.transcript.finish(insight ? { speakers: insight.stats.people.map((p) => ({ speaker: p.speaker, share: p.share, words: p.words, turns: p.turns })), unanswered: insight.unanswered } : {});
+      if (text.trim().length < 20) return { stopped: true, analysed: false, reason: "didn't catch enough to work with", transcriptId: cur.transcript.id, named, insight };
+      // no AI model set up: commitments are still found, by plain rules (never invented)
+      if (analyse && !configured()) {
+        try {
+          const local = require("../work/localCommitments").extract(text, { today: ((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`)(now()), title: cur.title });
+          if (local.actionItems.length) {
+            const saved = records.saveMeeting(local, { source: "live meeting (mic) — found without an AI model", transcriptPath: cur.transcript.file, workspace: cur.workspace, title: GENERIC_TITLE.test(cur.title || "") ? null : cur.title, lockWorkspace: cur.workspaceChosen });
+            transcripts.setMeta(cur.transcript.id, { recordId: saved.record.id });
+            if (lastMeeting && lastMeeting.transcript === cur.transcript) lastMeeting.recordId = saved.record.id;
+            emit("meeting", { recordId: saved.record.id });
+            return { stopped: true, analysed: "local", recordId: saved.record.id, opened: saved.opened.length, transcriptId: cur.transcript.id, named, insight, unnamed: records.unnamedPeople({ recordId: saved.record.id }) };
+          }
+        } catch {}
+      }
+      if (!analyse || !configured()) return { stopped: true, analysed: false, transcriptId: cur.transcript.id, named, insight };
+      const r = await analyzeAndSave(text, { title: cur.title, source: "live meeting (mic)", transcriptPath: cur.transcript.file, transcriptId: cur.transcript.id, workspace: cur.workspace, lockWorkspace: cur.workspaceChosen, context: MA.promptContext(cur.event) });
+      if (lastMeeting && lastMeeting.transcript === cur.transcript) lastMeeting.recordId = r.recordId;
+      // commitments that wait on a voice with no name: ask once, right away
+      const unnamed = records.unnamedPeople({ recordId: r.recordId });
+      if (unnamed.length) emit("speakers-unnamed", { recordId: r.recordId, people: unnamed, invitedNotHeard: unheard, hint: `${unnamed.map((u) => `${u.label} (${u.items} item${u.items === 1 ? "" : "s"})`).join(", ")} — who ${unnamed.length === 1 ? "is that" : "are they"}?${unheard.length ? ` Invited but not heard by name: ${unheard.slice(0, 6).join(", ")}.` : ""} Say "${unnamed[0].label} is <name>", or "… was me".` });
+      return { stopped: true, analysed: true, ...r, unnamed, named, insight };
     },
     // "What should I say?" — about the last ~45 seconds of the call, with the few
     // minutes before as background, plus the meeting brief and your notes.
@@ -383,7 +442,15 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
     async mailSync() {
       const c = await outlook.sync();
       const ins = mailNow();
-      return { received: c.inbox.length, sent: c.sent.length, calendar: c.calendar.length, needsReply: ins.needsReply.length, waitingOn: ins.waitingOn.length };
+      // meeting promises that look kept by mail: suggested, never closed by themselves
+      let doneByMail = [];
+      try { doneByMail = api.doneByMail(); if (doneByMail.length) emit("done-by-mail", { items: doneByMail }); } catch {}
+      return { received: c.inbox.length, sent: c.sent.length, calendar: c.calendar.length, needsReply: ins.needsReply.length, waitingOn: ins.waitingOn.length, doneByMail: doneByMail.length };
+    },
+    doneByMail() {
+      const cache = outlook.load(); if (!cache) return [];
+      const fus = records.listFollowUps({ status: "open", now }).filter((f) => f.source === "meeting");
+      return require("../work/mailEvidence").match(fus, cache);
     },
     mail() {
       const ins = mailNow();
@@ -464,9 +531,92 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
       return api.state();
     },
 
+    // ── your voice: so only YOU are labelled you in a room ───────────────
+    // Records ~20 s of the mic (nothing transcribed or kept but the voiceprint).
+    async enrollVoice({ seconds = 20 } = {}) {
+      if (live) throw new Error(`already listening (${live.mode})`);
+      const capture = listenImpl.rawCapture || (listenImpl.kind === "call" ? listenImpl.startContinuous : null);
+      if (!capture) return { ok: false, error: "learning your voice needs the desktop app's recorder" };
+      const VP = require("../desktop/voiceprint");
+      const pcm = [];
+      live = { mode: "enrol", startedAt: now().toISOString(), lines: [] };
+      emit("listen", { state: "starting", mode: "enrol" });
+      emit("enrol-script", { seconds, text: ENROL_SCRIPT });
+      const os = require("os");
+      try {
+        live.handle = capture({ dir: path.join(os.tmpdir(), "friday-enrol"), callAudio: false, onText: () => {}, onStatus: () => {},
+          onReady: () => emit("listen", { state: "live", mode: "enrol" }), onPcm: (c) => { if (c.channel !== "them") pcm.push(c.pcm); } });
+        await new Promise((r) => setTimeout(r, Math.max(0, seconds) * 1000));
+        try { await live.handle.finish(); } catch {}
+      } finally { live = null; emit("listen", { state: "stopped", mode: "enrol" }); }
+      return VP.enroll(pcm);
+    },
+    voiceStatus() {
+      const p = require("../desktop/voiceprint").loadOwner();
+      return p ? { enrolled: true, speechSec: p.speechSec, at: p.at, from: p.from || "enrolment" } : { enrolled: false };
+    },
+    forgetVoice() { return { ok: require("../desktop/voiceprint").forgetOwner() }; },
+
+    // "Speaker B is Priya" / "Caller A is Deepa" / "Speaker B was me" — during the
+    // meeting or right after it. The saved transcript is relabelled; "me" also
+    // teaches Friday your voice, so the next meeting gets it right by itself.
+    renameSpeaker(from, to) {
+      const cur = live && live.mode === "meeting" ? live : lastMeeting;
+      if (!cur) throw new Error("no meeting to relabel");
+      const meN = profile.me().name || "Me";
+      const toMe = /^(me|myself|i|mine)$/i.test(String(to).trim());
+      let r = { ok: false, error: "voices aren't tracked for this meeting" };
+      if (cur.handle && toMe && cur.handle.claimAsMe) r = cur.handle.claimAsMe(from);
+      else if (cur.handle && cur.handle.rename) r = cur.handle.rename(from, to);
+      // the saved file: whole-line prefixes only, so a name inside a sentence is never touched
+      try {
+        const f = cur.transcript.file; const esc = String(from).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const before = fs.readFileSync(f, "utf8"); const after = before.replace(new RegExp(`^${esc}:`, "gmi"), `${toMe ? meN : String(to).trim()}:`);
+        if (after !== before) { fs.writeFileSync(f, after); if (!r.ok) r = { ok: true, from, to: toMe ? meN : to, fileOnly: true }; }
+      } catch {}
+      if (live && live.mode === "meeting") for (const l of live.lines) if (l.speaker && l.speaker.toLowerCase() === String(from).toLowerCase()) l.speaker = toMe ? meN : String(to).trim();
+      // the meeting's follow-ups follow the name (owner "Speaker B" → "Priya", or → yours)
+      if (cur.recordId) { const led = records.renamePerson(from, toMe ? "me" : to, { recordId: cur.recordId }); r = { ...r, ok: r.ok || !!led.ok, items: led.changed || 0 }; if (led.changed) emit("meeting", { recordId: cur.recordId }); }
+      return r;
+    },
+
     // ── the command bar: anything Friday understands ────────────────────
     async command(text, { confirm = approve } = {}) {
       const msg = language.normalizeCommand(String(text || "").trim());
+      if (/^(?:teach|train)\s+(?:friday|you)\s+my voice$|^(?:learn|enrol+|register)\s+my voice$/i.test(msg)) {
+        const r = await api.enrollVoice();
+        return { lines: [{ kind: "meta", text: r.ok ? r.message : `Couldn't learn your voice: ${r.error}` }] };
+      }
+      if (/^forget my voice$/i.test(msg)) { const r = api.forgetVoice(); return { lines: [{ kind: "meta", text: r.ok ? "Forgotten. Until you teach me again, nobody in a room is labelled as you." : "I didn't have your voice saved." }] }; }
+      if (/^(?:do you|does friday) know my voice\??$|^voice status$/i.test(msg)) { const v = api.voiceStatus(); return { lines: [{ kind: "meta", text: v.enrolled ? `Yes — learned from ${v.speechSec} s (${v.from}, ${String(v.at).slice(0, 10)}). Say "forget my voice" to remove it.` : 'Not yet. Say "teach Friday my voice" and talk for about 20 seconds.' }] }; }
+      if (/^(?:what(?:'s| is| got)?|anything)\s+(?:done|kept|delivered)\s+(?:by|over|via|in)\s+(?:mail|email|e-mail)\??$|^done by mail\??$/i.test(msg)) {
+        const list = api.doneByMail();
+        const ME = require("../work/mailEvidence");
+        if (!list.length) return { lines: [{ kind: "meta", text: ME.render(list) }] };
+        const ok = await confirm({ action: `mark ${list.length} follow-up${list.length === 1 ? "" : "s"} done:\n${list.map((x) => "• " + x.what + " — " + x.why).join("\n")}` });
+        if (!ok) return { lines: [{ kind: "meta", text: ME.render(list) }], doneByMail: list };
+        for (const x of list) records.markDone(x.followUpId);
+        return { lines: [{ kind: "meta", text: `Closed ${list.length}: ${list.map((x) => x.what).join("; ")}.` }], doneByMail: list };
+      }
+      // "recap for Priya" — her recap from the last meeting, saved as an Outlook draft after you say yes
+      const rc = msg.match(/^(?:draft |write |send )?(?:a )?recaps?(?: (?:mails?|emails?))?(?: (?:for|to) (.{1,40}))?$/i);
+      if (rc) {
+        let all; try { all = api.recapsByPerson(); } catch (e) { return { lines: [{ kind: "meta", text: "No meeting yet to recap." }] }; }
+        if (!rc[1]) return { lines: [{ kind: "meta", text: all.drafts.length ? `Recaps for "${all.title}": ${all.drafts.map((d) => d.blocked ? `${d.name} (${d.blocked})` : d.name + (d.missingAddress ? " (no address found)" : "")).join(", ")}. Say "recap for <name>" to save one as a draft.` : "Nothing agreed with anyone in the last meeting." }], recaps: all };
+        const first = (x) => String(x).toLowerCase().split(/\s+/)[0];
+        const d = all.drafts.find((x) => x.name.toLowerCase() === rc[1].toLowerCase()) || all.drafts.find((x) => first(x.name) === first(rc[1]));
+        if (!d) return { lines: [{ kind: "meta", text: `Nothing agreed with ${rc[1]} in "${all.title}".` }] };
+        if (d.blocked) return { lines: [{ kind: "meta", text: d.blocked }] };
+        const ok = await confirm({ action: `save a recap draft to ${d.name}${d.to ? " <" + d.to + ">" : ""} in Outlook (not sent)` });
+        if (!ok) return { lines: [{ kind: "meta", text: "Not saved." }], draft: d };
+        const r = await outlook.createDraft({ to: d.to || "", subject: d.subject, body: d.body, approve: async () => true });
+        return { lines: [{ kind: "meta", text: r.ok ? `Recap for ${d.name} saved in Outlook → Drafts${d.to ? "" : " — add the address"}. Friday never sends.` : `Couldn't save the draft: ${r.error || "declined"}` }], draft: d };
+      }
+      // "what did Priya say about pricing?" — searched in your saved transcripts, locally
+      const sq = require("../work/meetingSearch").parseQuery(msg, { meName: profile.me().name || "Me" });
+      if (sq) { const MSR = require("../work/meetingSearch"); const hits = MSR.search(sq, { meName: profile.me().name || "Me" }); return { lines: [{ kind: "meta", text: MSR.render(hits, sq) }], hits }; }
+      const sp = msg.match(/^((?:speaker|caller)\s+[a-z]{1,2})\s+(?:is|was)\s+(?:also\s+)?(.{1,40}?)[.!]?$/i);
+      if (sp) { const r = api.renameSpeaker(sp[1], sp[2]); return { lines: [{ kind: "meta", text: r.ok ? (r.learn ? r.learn.message || r.learn.error : `${r.from || sp[1]} is now ${r.to}${r.joined ? " (joined with the earlier one)" : ""} in this meeting's transcript`) + (r.items ? ` — ${r.items} follow-up${r.items === 1 ? "" : "s"} updated` : "") : r.error }] }; }
       if (/^(hear|listen to|record)\b.*\b(meeting|call)\b/i.test(msg)) { api.startMeeting({ title: msg.replace(/^.*?\b(meeting|call)\b\s*/i, "") || "Meeting" }); return { lines: [{ kind: "meta", text: "Listening — press Stop when the meeting ends." }] }; }
       const io = { confirm: async (q) => !!(await confirm({ action: String(q).replace(/\s*\(y\/[nN]\)\s*$/, "") })), readLine: async () => "" };
       const out = await require("../../scripts/friday").runCommand(msg, cap, { configured: configured(), history, io });

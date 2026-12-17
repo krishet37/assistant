@@ -59,6 +59,7 @@ function Pull([int]$folderId, [bool]$isSent) {
     [void]$out.Add([pscustomobject]@{
       id = [string]$m.EntryID; conv = [string]$m.ConversationID; subject = [string]$m.Subject
       fromName = [string]$m.SenderName; from = $sender; to = (Recips $m); at = $when.ToString('o')
+      toRaw = [string]$m.To; ccRaw = [string]$m.CC
       unread = [bool]$m.UnRead; flagged = ($m.FlagStatus -eq 2); importance = [int]$m.Importance
       body = $body; categories = [string]$m.Categories
     })
@@ -166,6 +167,7 @@ function normalizeMsg(m, dir) {
   return {
     id: m.id || "", conv: m.conv || "", subject: m.subject || "(no subject)", fromName: m.fromName || "", from: String(m.from || "").toLowerCase(),
     to: arr(m.to).map((r) => ({ name: r.name || "", email: String(r.email || "").toLowerCase(), type: r.type || 1 })),
+    toRaw: m.toRaw == null ? null : String(m.toRaw), ccRaw: m.ccRaw == null ? null : String(m.ccRaw),
     at: m.at, unread: !!m.unread, flagged: !!m.flagged, importance: Number(m.importance || 1), body: m.body || "", categories: m.categories || "", dir,
   };
 }

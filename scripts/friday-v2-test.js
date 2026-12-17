@@ -335,7 +335,9 @@ const TODAY = "2026-12-04"; // a Friday
   const run = async (msg) => { out.length = 0; const ok = await commands.handle(language.normalizeCommand(msg), cap, ctx, io); return { ok, text: out.join("\n") }; };
   await t("cli: 'waiting on' and 'follow up with' track both ways with parsed dates", async () => {
     let r = await run("waiting on Neha for the signed SOW by Friday");
-    assert.ok(r.ok && /Neha owes you "the signed SOW" \(Friday, 2026-12-11\)/.test(r.text), r.text);
+    // "by Friday" means the coming Friday from TODAY (a fixed date here went stale as the calendar moved on)
+    const fri = (() => { const d = new Date(); d.setDate(d.getDate() + ((5 - d.getDay() + 7) % 7 || 7)); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; })();
+    assert.ok(r.ok && new RegExp(`Neha owes you "the signed SOW" \\(Friday, ${fri}\\)`).test(r.text), r.text);
     r = await run("chase Priya about the pricing deck by 12 Dec");
     assert.ok(/you owe Priya "the pricing deck"/.test(r.text), r.text);
     r = await run("mujhe kisse kya milna hai");
@@ -491,7 +493,7 @@ const TODAY = "2026-12-04"; // a Friday
     assert.deepStrictEqual(got, ["Them: Manish please share the roundtable calendar today", "Them: Great, thanks", "Manish: Haan, I will send it by evening"]);
     const dir = path.join(TMP, "audio-test");
     const lines = []; const seen = [];
-    const tx = CA.createCallTranscriber({ dir, meName: "Manish", onText: (text, spk) => lines.push(`${spk}: ${text}`), transcribe: async (f) => { seen.push(path.basename(f)); await new Promise((r) => setTimeout(r, 5)); return f.includes("them") ? "When can you share it?" : "By Friday."; } });
+    const tx = CA.createCallTranscriber({ dir, diarize: false, meName: "Manish", onText: (text, spk) => lines.push(`${spk}: ${text}`), transcribe: async (f) => { seen.push(path.basename(f)); await new Promise((r) => setTimeout(r, 5)); return f.includes("them") ? "When can you share it?" : "By Friday."; } });
     assert.strictEqual(tx.addChunk({ channel: "me", pcm: new Int16Array(16000), sampleRate: 16000 }), false, "silence skipped");
     tx.addChunk({ channel: "them", pcm, sampleRate: 16000, start: 1 }); tx.addChunk({ channel: "me", pcm, sampleRate: 16000, start: 2 });
     await tx.finish();
@@ -650,7 +652,7 @@ const TODAY = "2026-12-04"; // a Friday
     api.deleteMeeting(s2.record.id); api.deleteMeetingForever(s2.record.id);
     assert.ok(!api.trash().some((x) => x.id === s2.record.id));
   });
-  await t("call audio: a self-introduction renames that channel; mic lines never count as questions for me", async () => {
+  await t("call audio: a self-introduction names THAT voice (same voice later keeps the name); call people are Callers", async () => {
     const CA = require("../src/desktop/callAudio");
     const lines = [];
     const tx = CA.createCallTranscriber({ dir: path.join(TMP, "intro"), meName: "Manish", onText: (text, spk, x) => lines.push([spk, x.channel]), transcribe: async (f) => (f.includes("00001") ? "Hello everyone, myself Madhav." : f.includes("them") ? "This is Rahul from Walmart." : "So the plan is ready."), cancel: () => {} });

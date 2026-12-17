@@ -87,4 +87,15 @@ async function transcribeWav(file, { env = process.env, run = defaultRun, lang }
   return clean(await run(c.bin, args, Number(env.FRIDAY_WHISPER_TIMEOUT_MS) || 180000));
 }
 
-module.exports = { config, transcribeWav, cancelAll, clean, prompt, NOISE };
+// Same, but keeps whisper's timestamps: [{ t0, t1, text }] in seconds from the
+// start of the file — so each piece of text can be matched to who was speaking.
+async function transcribeSegments(file, { env = process.env, run = defaultRun, lang } = {}) {
+  const c = config(env);
+  if (!c.ok && run === defaultRun) throw new Error(c.problem);
+  const beam = String(Math.max(1, Number(env.FRIDAY_WHISPER_BEAM) || 1));
+  const args = ["-m", c.model, "-f", file, "-l", lang || c.lang, "-t", String(c.threads), "-bs", beam, "-bo", beam, "-np", "--prompt", prompt(env)];
+  const out = await run(c.bin, args, Number(env.FRIDAY_WHISPER_TIMEOUT_MS) || 180000);
+  return require("./voiceprint").parseSegments(out).map((s) => ({ ...s, text: s.text.trim() })).filter((s) => s.text && !NOISE.test(s.text));
+}
+
+module.exports = { config, transcribeWav, transcribeSegments, cancelAll, clean, prompt, NOISE };

@@ -31,8 +31,16 @@ function filePath() {
   return process.env.FRIDAY_RECORDS_FILE || dataPath("records", "followups.json");
 }
 
+// A store that won't parse is COPIED aside (followups.corrupt-<time>.json) before
+// anything else is written — otherwise the next save would silently wipe every record.
 function load() {
-  const j = readJson(filePath(), {});
+  const f = filePath();
+  let j = {};
+  if (fs.existsSync(f)) {
+    const raw = fs.readFileSync(f, "utf8");
+    try { j = raw.trim() ? JSON.parse(raw) : {}; }
+    catch { const bak = f.replace(/\.json$/i, "") + `.corrupt-${new Date().toISOString().replace(/[:.]/g, "-")}.json`; try { fs.copyFileSync(f, bak); } catch {} j = {}; }
+  }
   const followUps = (Array.isArray(j.followUps) ? j.followUps : []).map((f) => ({ direction: "mine", ...f })); // old items: yours
   return { records: Array.isArray(j.records) ? j.records : [], followUps, trash: Array.isArray(j.trash) ? j.trash : [] };
 }
@@ -81,8 +89,13 @@ function saveMeeting(analysis, { source = "", date = todayIso(), transcriptPath 
     };
     state.records.push(rec);
     const opened = [];
+    // the same meeting saved again after an edit (same title + date): items you
+    // already closed stay closed — they are not reopened as new ones
+    const sameMeeting = new Set(state.records.filter((r) => r.kind === "meeting" && r.id !== rec.id && r.date === date && String(r.title).toLowerCase() === String(rec.title).toLowerCase()).map((r) => r.id));
     for (const it of toFollowUps(analysis)) {
       const itWs = lockWorkspace ? wsId : itemWs(it.what, wsId);
+      const closed = sameMeeting.size && state.followUps.find((f) => sameMeeting.has(f.sourceId) && f.status === "done" && f.direction === (it.direction || "mine") && similar(f.what, it.what) >= 0.75);
+      if (closed) continue;
       const same = it.done ? null : findSame(state, it, itWs, rec.id);
       if (same) { if (!same.due && it.due) { same.due = it.due; same.timeline = it.timeline; same.timelineKind = it.timelineKind; } same.alsoIn = [...new Set([...(same.alsoIn || []), rec.title])]; continue; }
       const fu = {
@@ -132,10 +145,10 @@ function addMailFollowUp({ subject = "", who = null, what, due = null, channel =
 // List follow-ups. Default: open ones, soonest due first, undated last. Each is
 // tagged overdue/today/soon/later/undated. Filter by `direction` ("mine" etc.).
 // `workspace` limits it to one dashboard (items without a tag are sorted by keyword).
-function listFollowUps({ status = "open", source = null, direction = null, workspace = null, now = () => new Date() } = {}) {
+function listFollowUps({ status = "open", source = null, direction = null, workspace = null, now = () => new Date(), includeSnoozed = false } = {}) {
   const today = localDate(now());
   const dirs = direction == null ? null : [].concat(direction);
-  const items = load().followUps.filter((f) => (status === "all" ? true : f.status === status) && (source ? f.source === source : true) && (dirs ? dirs.includes(f.direction) : true) && (workspace ? wsOf(f) === workspace : true));
+  const items = load().followUps.filter((f) => (includeSnoozed || !f.snoozedUntil || String(f.snoozedUntil).slice(0, 10) <= today) && (status === "all" ? true : f.status === status) && (source ? f.source === source : true) && (dirs ? dirs.includes(f.direction) : true) && (workspace ? wsOf(f) === workspace : true));
   const bucket = (due, end) => {
     if (!due) return "undated";
     const d = String(due).slice(0, 10);
@@ -214,6 +227,40 @@ function upsertTracker(items, { source = "tracker", workspace = null } = {}) {
   });
 }
 
+// Keep the ledger in step with the synced inbox (mailCompanion.triageInbox):
+//   owed    -> "mine"   (a reply you owe), waiting -> "theirs" (a reply you're waiting on)
+// keyed by thread, so re-syncing updates instead of duplicating. A synced item
+// whose thread is still in this sync window but no longer needs anyone is closed
+// (you replied in Outlook); a thread outside the window is left alone — not seeing
+// it is not proof you replied. An item closed by sync reopens if it's owed again.
+function syncMail({ owed = [], waiting = [], seen = [] } = {}) {
+  return mutate((state) => {
+    const seenSet = new Set(seen), live = new Set();
+    let added = 0, updated = 0, closed = 0, reopened = 0;
+    const upsert = (it, direction) => {
+      live.add(it.key);
+      const d = normalizeDue(it.due);
+      const fields = { what: it.what, who: it.who || null, owner: direction === "mine" ? "me" : it.who || null, counterpart: direction === "mine" ? it.who || null : "me", direction, due: d.due, dueEnd: d.dueEnd || null, dueText: d.dueText, timeline: d.timeline, timelineKind: d.timelineKind, sourceTitle: it.subject || it.what };
+      const f = state.followUps.find((x) => x.key === it.key);
+      if (f) {
+        Object.assign(f, fields, { updatedAt: new Date().toISOString() });
+        if (f.status === "done" && f.closedBy === "sync") { f.status = "open"; f.doneAt = null; f.closedBy = null; reopened++; } else updated++;
+        return;
+      }
+      const wsId = require("../friday/workspaces").classify(`${it.subject || ""} ${it.what} ${it.who || ""}`);
+      state.followUps.push({ id: id("fu"), source: "mail", sourceId: null, kind: "mail", key: it.key, synced: true, channel: "email", workspace: wsId, ...fields, status: "open", createdAt: new Date().toISOString(), doneAt: null });
+      added++;
+    };
+    for (const it of owed) if (it && it.key) upsert(it, "mine");
+    for (const it of waiting) if (it && it.key) upsert(it, "theirs");
+    for (const f of state.followUps) {
+      if (!f.synced || f.status !== "open" || live.has(f.key) || !seenSet.has(f.key)) continue;
+      f.status = "done"; f.doneAt = new Date().toISOString(); f.closedBy = "sync"; closed++;
+    }
+    return { added, updated, closed, reopened };
+  });
+}
+
 // Who owes what to whom, per person, both ways (for the dashboard).
 //   people: [{ name, iOwe:[items], theyOwe:[items] }]  — you ↔ each person
 //   between: [{ from, to, what, due }]                — between other people
@@ -253,6 +300,19 @@ function setStatus(idPart, status) {
   });
 }
 const markDone = (idPart) => setStatus(idPart, "done");
+// Hide an open item until a date ("Monday", "next week", "2026-12-20"); it comes back by itself.
+function snooze(idPart, until, { today = todayIso() } = {}) {
+  const d = require("./dates").parseTimeline(String(until || ""), { today }).due;
+  if (!d || d <= today) return { error: `snooze until when? ("${until}" isn't a future date)` };
+  return mutate((state) => {
+    const r = find(state, idPart);
+    if (r.error) return { error: r.error };
+    if (r.fu.status !== "open") return { error: "only open items can be snoozed" };
+    r.fu.snoozedUntil = d;
+    return { ok: true, followUp: r.fu, until: d };
+  });
+}
+const unsnooze = (idPart) => mutate((state) => { const r = find(state, idPart); if (r.error) return { error: r.error }; delete r.fu.snoozedUntil; return { ok: true, followUp: r.fu }; });
 const reopen = (idPart) => setStatus(idPart, "open");
 
 function getFollowUp(idPart) {
@@ -311,6 +371,53 @@ function renameRecord(recId, title) {
   });
 }
 
+// "Speaker B is Priya": rename a person in the follow-ups of one meeting (or all).
+// Whole-name matches only ("Speaker B" never touches "Speaker BB"); renaming to YOU
+// turns their items into yours and items owed to them into ones owed to you.
+const UNNAMED = /^(speaker|caller)\s+[a-z]{1,2}$/i;
+function renamePerson(from, to, { recordId = null, isMe = (x) => require("../friday/profile").isMe(x) } = {}) {
+  const f0 = String(from || "").trim(), t0 = String(to || "").trim();
+  if (!f0 || !t0) return { error: "say who to rename and to what" };
+  const same = (x) => x != null && String(x).trim().toLowerCase() === f0.toLowerCase();
+  const toMe = /^(me|myself|i)$/i.test(t0) || isMe(t0);
+  const swap = (x) => (x == null ? x : String(x).split(/\s*(?:&|,)\s*/).map((p) => (same(p) ? (toMe ? "me" : t0) : p)).join(" & "));
+  return mutate((state) => {
+    let n = 0;
+    for (const f of state.followUps) {
+      if (recordId && f.sourceId !== recordId) continue;
+      const before = JSON.stringify([f.owner, f.counterpart, f.who, f.with]);
+      const ownerWasThem = f.owner && String(f.owner).split(/\s*(?:&|,)\s*/).some(same);
+      const forThem = same(f.counterpart) || (f.direction === "others" && same(f.who) && !ownerWasThem);
+      f.owner = swap(f.owner); f.counterpart = swap(f.counterpart); f.who = swap(f.who); f.with = swap(f.with);
+      if (toMe && ownerWasThem && f.direction !== "mine") { f.direction = "mine"; f.owner = "me"; f.who = f.counterpart && f.counterpart !== "me" ? f.counterpart : null; }
+      else if (toMe && forThem && f.direction === "others") { f.direction = "theirs"; f.counterpart = "me"; f.who = f.owner; }
+      if (JSON.stringify([f.owner, f.counterpart, f.who, f.with]) !== before) { f.updatedAt = new Date().toISOString(); n++; }
+    }
+    if (recordId) {
+      const r = state.records.find((x) => x.id === recordId);
+      if (r) {
+        // the stored analysis too — notes and recap mails are rendered from it
+        const meName = toMe ? (require("../friday/profile").me().name || "me") : t0;
+        const esc = f0.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const word = new RegExp(`(^|[^\\p{L}\\p{N}])${esc}(?![\\p{L}\\p{N}])`, "giu");
+        const fix = (x) => (typeof x === "string" ? x.replace(word, (_, pre) => pre + meName) : Array.isArray(x) ? x.map(fix) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, fix(v)])) : x);
+        if (r.analysis) r.analysis = fix(r.analysis);
+        r.summary = fix(r.summary); r.attendees = fix(r.attendees);
+      }
+    }
+    return { ok: true, changed: n, from: f0, to: toMe ? "me" : t0 };
+  });
+}
+// open items still waiting on someone with no name ("Speaker B") — after a room meeting
+function unnamedPeople({ recordId = null } = {}) {
+  const state = load(); const by = {};
+  for (const f of state.followUps) {
+    if (f.status !== "open" || (recordId && f.sourceId !== recordId)) continue;
+    for (const p of [f.owner, f.counterpart, f.who, f.with].flatMap((x) => (x ? String(x).split(/\s*(?:&|,)\s*/) : []))) if (UNNAMED.test(p.trim())) { const k = p.trim().replace(/\s+/g, " "); (by[k] = by[k] || new Set()).add(f.id); }
+  }
+  return Object.entries(by).map(([label, s]) => ({ label, items: s.size })).sort((a, b) => b.items - a.items || a.label.localeCompare(b.label));
+}
+
 // ── trash: a deleted meeting (and its items) can be restored for 7 days ──
 const TRASH_DAYS = () => Number(process.env.FRIDAY_TRASH_DAYS) || 7;
 function purgeOld(state, now = new Date()) {
@@ -367,4 +474,4 @@ function listTrash({ now = new Date() } = {}) {
     .sort((a, b) => (a.trashedAt < b.trashedAt ? 1 : -1));
 }
 
-module.exports = { editFollowUp, renameRecord, trashRecord, restoreRecord, deleteForever, listTrash, similar, upsertTracker, whoOwesWhom, saveMeeting, addFollowUp, addMailFollowUp, listFollowUps, markDone, reopen, getFollowUp, listRecords, getRecord, lastMeeting, stats, filePath, normalizeDue, DIRECTIONS };
+module.exports = { renamePerson, unnamedPeople, syncMail, snooze, unsnooze, editFollowUp, renameRecord, trashRecord, restoreRecord, deleteForever, listTrash, similar, upsertTracker, whoOwesWhom, saveMeeting, addFollowUp, addMailFollowUp, listFollowUps, markDone, reopen, getFollowUp, listRecords, getRecord, lastMeeting, stats, filePath, normalizeDue, DIRECTIONS };

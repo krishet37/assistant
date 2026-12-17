@@ -18,7 +18,9 @@ t("compose: assembles all sections present", () => {
     recap: ["Chrome — pricing page", "Excel — Q4 model"],
   });
   const titles = b.sections.map((s) => s.title);
-  assert.deepStrictEqual(titles, ["Today", "Follow-ups", "Machine", "Unusual", "Yesterday"]);
+  // Focus leads when 2+ sources compete; your follow-ups are "You owe" (others' go to "Chase").
+  assert.deepStrictEqual(titles, ["Focus", "Today", "You owe", "Machine", "Unusual", "Yesterday"]);
+  assert.ok(/pay Acme/.test(b.sections[0].items[0]), "the overdue item leads Focus");
   assert.ok(b.greeting === "Good morning" && b.date === "2026-12-05");
   const txt = md.render(b);
   assert.ok(/Standup/.test(txt) && /pay Acme.*overdue/.test(txt) && /weird\.exe/.test(txt) && /pricing page/.test(txt));

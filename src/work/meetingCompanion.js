@@ -131,8 +131,10 @@ function systemPrompt(today, lang) {
     "or tasks — omit a field you aren't sure of. For NOTIFICATIONS, capture anyone the meeting says must be " +
     "told/updated/looped in, what they should hear, and when. " +
     "For every action item, set owner (who must do it) and owedTo (who it is for) when the transcript makes them clear. " +
-    "Speaker labels come from the audio channel and can be wrong: if a speaker introduces themselves (\"myself Madhav\", \"I am Madhav\", \"main Madhav hoon\"), " +
-    "that IS their name — use it everywhere (summary, owners) instead of the label. \"I\"/\"main\" means the person speaking. " +
+    "Speaker labels come from telling voices apart: \"Speaker A\", \"Speaker B\" (in the room) and \"Caller A\" (on the call) are DIFFERENT people whose names " +
+    "aren't known yet — never merge two labels, never treat an unnamed label as the user, and when the owner of an item is an unnamed label, use that label exactly " +
+    "(e.g. owner \"Speaker B\") so it can be renamed later. Only lines labelled with the user's own name are the user. If a speaker introduces themselves " +
+    "(\"myself Madhav\", \"I am Madhav\", \"main Madhav hoon\"), that IS their name — use it everywhere (summary, owners) instead of the label. \"I\"/\"main\" means the person speaking. " +
     "Capture BOTH directions of an exchange as separate action items: \"I will give X to Manish and get Y from him\" -> " +
     "{what: give X, owner: the speaker, owedTo: Manish} AND {what: Y, owner: Manish, owedTo: the speaker}. " +
     profile.describeForPrompt() + " " + language.UNDERSTAND + " " +
@@ -144,10 +146,10 @@ function systemPrompt(today, lang) {
   );
 }
 
-async function analyzeOne(text, { llm, today, lang, part }) {
+async function analyzeOne(text, { llm, today, lang, part, context }) {
   return llm.structured({
     system: systemPrompt(today, lang),
-    prompt: `${part ? `This is PART ${part.i} of ${part.n} of one meeting's transcript.\n\n` : ""}TRANSCRIPT:\n${quarantine(String(text), "meeting transcript")}\n\nReturn the structured brief.`,
+    prompt: `${context ? quarantine(String(context).slice(0, 1500), "calendar context") + "\n\n" : ""}${part ? `This is PART ${part.i} of ${part.n} of one meeting's transcript.\n\n` : ""}TRANSCRIPT:\n${quarantine(String(text), "meeting transcript")}\n\nReturn the structured brief.`,
     schema: ANALYSIS_SCHEMA,
     schemaName: "meeting_analysis",
     maxTokens: 2400,
@@ -172,13 +174,13 @@ async function analyze(transcript, opts = {}) {
   const parts = splitTranscript(transcript, opts.chunkChars || chunkSize());
   const onProgress = opts.onProgress || (() => {});
   if (parts.length === 1) {
-    const a = normalize(await analyzeOne(parts[0], { llm, today, lang }));
+    const a = normalize(await analyzeOne(parts[0], { llm, today, lang, context: opts.context }));
     return { ...a, language: lang, parts: 1 };
   }
   const results = [];
   for (let i = 0; i < parts.length; i++) {
     onProgress({ part: i + 1, of: parts.length });
-    results.push(normalize(await analyzeOne(parts[i], { llm, today, lang, part: { i: i + 1, n: parts.length } })));
+    results.push(normalize(await analyzeOne(parts[i], { llm, today, lang, context: opts.context, part: { i: i + 1, n: parts.length } })));
   }
   const merged = mergeAnalyses(results);
   try {

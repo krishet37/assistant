@@ -54,9 +54,11 @@ function emit(event, data) {
 function chooseListen() {
   const base = require("../src/desktop/listen");
   const w = require("../src/desktop/whisper").config();
-  if (process.env.FRIDAY_CAPTURE === "mic" || !w.ok || process.platform !== "win32") return base;
+  if (process.platform !== "win32") return base;
   const call = require("./audioCapture").createCallListen({ meName: () => require("../src/friday/profile").me().name || "Me" });
-  return { ...base, startContinuous: call.startContinuous, kind: "call" };
+  // learning your voice needs only raw mic audio, not Whisper
+  if (process.env.FRIDAY_CAPTURE === "mic" || !w.ok) return { ...base, rawCapture: call.startContinuous };
+  return { ...base, startContinuous: call.startContinuous, rawCapture: call.startContinuous, kind: "call" };
 }
 
 const cap = createCapabilities({ approve: askWindow });

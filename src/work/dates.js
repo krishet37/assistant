@@ -59,6 +59,7 @@ function parseDue(text, { today, order = process.env.FRIDAY_DATE_ORDER || "dmy" 
   }
   if (/^(next week|agle hafte|agle week|अगले हफ्ते)$/.test(s)) return iso(addDays(t0, ((1 - t0.getDay() + 7) % 7) || 7));
   if (/^(end of (the )?month|month end|eom|mahine ke end tak|is mahine)$/.test(s)) return iso(new Date(t0.getFullYear(), t0.getMonth() + 1, 0));
+  if (/^(eoq|end of (the )?quarter|quarter end)$/.test(s)) { const q = Math.floor(t0.getMonth() / 3); return iso(new Date(t0.getFullYear(), q * 3 + 3, 0)); }
 
   // in N days / weeks ; N din (mein) ; N दिन
   m = s.match(/^(?:in |within )?(\d{1,3}) ?(day|days|din|दिन|week|weeks|hafte|हफ्ते)(?: (?:mein|me|में|time))?$/);
