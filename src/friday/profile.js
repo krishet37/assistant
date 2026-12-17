@@ -44,7 +44,9 @@ function me(env = process.env) {
 
 // Words that always mean the user, in English / Hinglish / Hindi.
 const SELF_WORDS = new Set(["me", "i", "myself", "you (user)", "the user", "user", "mujhe", "main", "mai", "mera", "meri", "मैं", "मुझे", "मेरा", "self"]);
-const norm = (s) => String(s || "").toLowerCase().replace(/[^\p{L}\p{N}@._ -]/gu, "").replace(/\s+/g, " ").trim();
+// keep \p{M} (combining marks) — stripping them mangles Devanagari matras, so Hindi
+// self-words like "मैं" / "मुझे" / "मेरा" would collapse to bare consonants and never match.
+const norm = (s) => String(s || "").toLowerCase().replace(/[^\p{L}\p{N}\p{M}@._ -]/gu, "").replace(/\s+/g, " ").trim();
 
 function isMe(who, env = process.env) {
   const w = norm(who);
