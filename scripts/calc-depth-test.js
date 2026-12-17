@@ -54,5 +54,18 @@ T("adding days rolls the month", () => assert.strictEqual(C.dates.add("2026-12-2
 T("business days Mon→Fri = 5", () => assert.strictEqual(C.dates.businessDays("2026-12-14", "2026-12-18").businessDays, 5));
 T("age before the birthday hasn't ticked over", () => assert.strictEqual(C.dates.age("2000-12-20", "2026-12-17").years, 25));
 
+// ── non-finite + prototype hygiene (gaps found + closed this pass) ───────────
+// A non-finite result used to serialise to value:null (a silent wrong answer), and
+// bare "constructor" resolved through Object.prototype. Both are honest errors now.
+T("division by zero is an honest error, not value:null", () => { const r = C.evaluate("1/0"); assert.ok(r.error && /infinite|zero/.test(r.error) && r.value === undefined); });
+T("0/0 reports an undefined result", () => { const r = C.evaluate("0/0"); assert.ok(r.error && /undefined/.test(r.error)); });
+T("modulo by zero errors", () => assert.ok(C.evaluate("5 % 0").error));
+T("sqrt of a negative errors rather than NaN", () => assert.ok(C.evaluate("sqrt(-1)").error));
+T("bare 'constructor' is an unknown name, not a prototype leak", () => { const r = C.evaluate("constructor"); assert.ok(/unknown name/.test(r.error)); });
+T("'constructor(5)' is an unknown function, not Object(5)", () => { const r = C.evaluate("constructor(5)"); assert.ok(/unknown function/.test(r.error)); });
+T("'toString'/'valueOf' barewords are unknown names too", () => { assert.ok(C.evaluate("toString").error && C.evaluate("valueOf").error); });
+T("a large-but-finite result still returns a value", () => { const r = C.evaluate("2^100 / 2^100"); assert.strictEqual(r.value, 1); });
+T("legitimate functions and constants are unaffected", () => { assert.strictEqual(C.evaluate("sqrt(16)+max(1,2,3)").value, 7); assert.ok(near(C.evaluate("pi").value, Math.PI)); });
+
 console.log(`\n${fail ? "" : "OK — "}${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

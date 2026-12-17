@@ -25,8 +25,12 @@ function evaluate(expr) {
       const tk = eat();
       if (tk === "(") { const v = parseExpr(); if (eat() !== ")") throw new Error("missing )"); return v; }
       if (/^[A-Za-z_]/.test(tk)) {
-        if (peek() === "(") { eat(); const args = []; if (peek() !== ")") { args.push(parseExpr()); while (peek() === ",") { eat(); args.push(parseExpr()); } } if (eat() !== ")") throw new Error("missing )"); const f = FUNCS[tk.toLowerCase()]; if (!f) throw new Error(`unknown function ${tk}`); return f(...args); }
-        if (tk.toLowerCase() in CONSTS) return CONSTS[tk.toLowerCase()];
+        const name = tk.toLowerCase();
+        // own-property only — otherwise "constructor"/"toString" etc. resolve to
+        // Object.prototype members and a bareword like "constructor" quietly becomes
+        // a function/NaN instead of an honest "unknown name".
+        if (peek() === "(") { eat(); const args = []; if (peek() !== ")") { args.push(parseExpr()); while (peek() === ",") { eat(); args.push(parseExpr()); } } if (eat() !== ")") throw new Error("missing )"); if (!Object.prototype.hasOwnProperty.call(FUNCS, name)) throw new Error(`unknown function ${tk}`); return FUNCS[name](...args); }
+        if (Object.prototype.hasOwnProperty.call(CONSTS, name)) return CONSTS[name];
         throw new Error(`unknown name ${tk}`);
       }
       const n = Number(tk); if (Number.isFinite(n)) return n;
@@ -34,6 +38,9 @@ function evaluate(expr) {
     }
     const v = parseExpr();
     if (i < tokens.length) throw new Error(`unexpected "${tokens[i]}"`);
+    // An Infinity/NaN result (÷0, 0/0, sqrt of a negative, …) is not an answer —
+    // say so plainly instead of returning value:null (what JSON makes of Infinity).
+    if (!Number.isFinite(v)) throw new Error(Number.isNaN(v) ? "result is undefined (e.g. 0/0 or sqrt of a negative)" : "result is infinite (division by zero?)");
     return { value: Math.round(v * 1e10) / 1e10, expr: String(expr) };
   } catch (e) { return { error: e.message }; }
 }
