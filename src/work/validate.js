@@ -80,6 +80,9 @@ function check(value, type) {
   if (/@/.test(s) && !/\s/.test(s)) return { type: "email", ...email(s) };
   if (/^https?:\/\//i.test(s)) return { type: "url", ...url(s) };
   if (/^[A-Z]{2}\d{2}/i.test(s.replace(/\s/g, ""))) return { type: "iban", ...iban(s) };
+  // a 13-digit ISBN also looks like a card number; the 978/979 bookland prefix is
+  // unique to ISBN-13 (no card brand starts there), so resolve that before card.
+  if (/^(?:978|979)\d{10}$/.test(s.replace(/[ -]/g, ""))) return { type: "isbn", ...isbn(s) };
   if (/^\d[\d -]{10,}$/.test(s)) return { type: "card", ...card(s) };
   if (/^\d{9}[\dX]$|^\d{13}$/.test(s.replace(/[ -]/g, ""))) return { type: "isbn", ...isbn(s) };
   return { type: "unknown", valid: false, reason: "couldn't tell what kind of identifier this is — pass a type (card|iban|isbn|email|url)" };
