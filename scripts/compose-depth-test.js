@@ -44,4 +44,11 @@ A("pasted context is quarantined (marked as data, not instructions)", async () =
 A("no context → no CONTEXT block in the prompt", async () => { const llm = spy(); await CMP.compose({ about: "x", llm }); assert.ok(!/CONTEXT \(source material/.test(llm.calls[0].prompt)); });
 A("context is truncated to a bound (never unbounded)", async () => { const llm = spy(); await CMP.compose({ about: "x", context: "Z".repeat(20000), llm }); assert.ok(llm.calls[0].prompt.length < 20000); });
 
+// ── prototype-token kind/tone fall back (gap found + closed this pass) ───────
+// kind:"constructor" / tone:"toString" used to pass through KINDS/TONES via the
+// prototype and build a "Write function Object(){…}" system prompt.
+A("kind 'constructor' falls back, no garbage in the prompt", async () => { const llm = spy(); await CMP.compose({ about: "x", kind: "constructor", llm }); assert.ok(!/function Object|\[object Object\]/.test(llm.calls[0].system)); });
+A("tone 'toString' falls back, no garbage in the prompt", async () => { const llm = spy(); await CMP.compose({ about: "x", kind: "email", tone: "toString", llm }); assert.ok(!/function Object|\[object Object\]/.test(llm.calls[0].system)); });
+A("a real kind still builds a sensible instruction", async () => { const llm = spy(); const r = await CMP.compose({ about: "x", kind: "email", llm }); assert.ok(r.draft && llm.calls[0].system.length > 20); });
+
 (async () => { for (const [n, fn] of seq) { try { await fn(); pass++; } catch (e) { fail++; console.log("FAIL ", n, "\n      ", String((e && e.message) || e).split("\n")[0]); } } console.log(`\n${fail ? "" : "OK — "}${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0); })();

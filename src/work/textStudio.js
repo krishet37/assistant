@@ -38,7 +38,10 @@ const OP_LIST = Object.keys(OPS);
 async function transform(text, opts = {}) {
   const llm = opts.llm || require("../llm/client");
   const op = opts.op;
-  if (!OPS[op]) throw new Error(`op must be one of: ${OP_LIST.join(", ")}`);
+  // own-property only: otherwise "toString"/"constructor"/"valueOf" pass as valid
+  // ops (inherited from Object.prototype) and would build a garbage prompt and spend
+  // a real model call.
+  if (!Object.prototype.hasOwnProperty.call(OPS, op)) throw new Error(`op must be one of: ${OP_LIST.join(", ")}`);
   if (typeof text !== "string" || !text.trim()) throw new Error("some text to work on is required");
 
   const r = await llm.structured({

@@ -44,5 +44,11 @@ T("check auto-detects a card", () => assert.strictEqual(V.check("4111 1111 1111 
 T("check auto-detects an ISBN-13", () => assert.strictEqual(V.check("9780306406157").type, "isbn"));
 T("an unrecognizable value asks for a type", () => { const r = V.check("just words"); assert.strictEqual(r.type, "unknown"); assert.ok(/pass a type/.test(r.reason)); });
 
+// ── prototype-token type rejected (gap found + closed this pass) ─────────────
+// check(value, "constructor") used to spread Object(value) into the result.
+T("type 'constructor' falls through to auto-detect, not a prototype leak", () => { const r = V.check("a@b.com", "constructor"); assert.ok(r.type !== "constructor"); });
+T("type 'toString' is not treated as a validator", () => { const r = V.check("x", "toString"); assert.ok(r.type !== "toString"); });
+T("a real type still validates", () => { const r = V.check("a@b.com", "email"); assert.strictEqual(r.type, "email"); assert.strictEqual(r.valid, true); });
+
 console.log(`\n${fail ? "" : "OK — "}${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

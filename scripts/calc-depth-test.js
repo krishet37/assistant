@@ -47,6 +47,12 @@ T("tip splits per person", () => { const r = C.finance.tip(100, 10, 2); assert.d
 T("255 dec → FF hex", () => assert.strictEqual(C.convertBase("255", 10, 16).result, "FF"));
 T("FF hex → 255 dec", () => { const r = C.convertBase("FF", 16, 10); assert.strictEqual(r.result, "255"); assert.strictEqual(r.decimal, 255); });
 T("an invalid digit for the base errors", () => assert.ok(C.convertBase("GG", 16, 10).error));
+// partial-parse leaks found this pass: parseInt stopped at the first bad char
+T("'12' in base 2 errors (not a silent 1)", () => assert.ok(C.convertBase("12", 2, 10).error));
+T("'1g' in base 16 errors (not a silent 1)", () => assert.ok(C.convertBase("1g", 16, 10).error));
+T("trailing garbage '10 apples' errors (not 10)", () => assert.ok(C.convertBase("10 apples", 10, 16).error));
+T("an out-of-range base is rejected", () => { assert.ok(C.convertBase("10", 1, 10).error); assert.ok(C.convertBase("10", 10, 99).error); });
+T("base 36 'z' = 35, and negatives still convert", () => { assert.strictEqual(C.convertBase("z", 36, 10).decimal, 35); assert.strictEqual(C.convertBase("-5", 10, 2).result, "-101"); });
 
 // ── dates ────────────────────────────────────────────────────────────────────
 T("day diff is exact", () => assert.strictEqual(C.dates.diff("2026-12-01", "2026-12-08", "days").diff, 7));

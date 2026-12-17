@@ -57,8 +57,11 @@ async function compose(opts = {}) {
   const llm = opts.llm || require("../llm/client");
   const about = String(opts.about || "").trim();
   if (!about) throw new Error("compose needs `about`: what the message is for");
-  const kind = KINDS[opts.kind] ? opts.kind : "email";
-  const tone = TONES[opts.tone] || (opts.tone ? String(opts.tone).slice(0, 60) : TONES.professional);
+  // own-property only, or "constructor"/"toString" pass as a kind/tone and build a
+  // garbage system prompt (and spend a real model call).
+  const own = (obj, k) => k != null && Object.prototype.hasOwnProperty.call(obj, k);
+  const kind = own(KINDS, opts.kind) ? opts.kind : "email";
+  const tone = own(TONES, opts.tone) ? TONES[opts.tone] : (opts.tone ? String(opts.tone).slice(0, 60) : TONES.professional);
   const length = ({ short: "Keep it short — a few sentences.", long: "It can run long where the content needs it." }[opts.length]) || "Medium length — no padding.";
   const sign = opts.from ? `Sign off as "${String(opts.from).slice(0, 60)}".` : "End with a sign-off placeholder like [Your name] — don't invent a name.";
 

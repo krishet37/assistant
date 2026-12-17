@@ -75,7 +75,7 @@ const KINDS = { card, iban, isbn, email, url };
 
 // check(value, type) -> the typed validator; or auto-detect when type omitted.
 function check(value, type) {
-  if (type && KINDS[type]) return { type, ...KINDS[type](value) };
+  if (type && Object.prototype.hasOwnProperty.call(KINDS, type)) return { type, ...KINDS[type](value) };
   const s = String(value || "").trim();
   if (/@/.test(s) && !/\s/.test(s)) return { type: "email", ...email(s) };
   if (/^https?:\/\//i.test(s)) return { type: "url", ...url(s) };

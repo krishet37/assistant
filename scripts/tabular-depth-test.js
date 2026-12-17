@@ -52,5 +52,12 @@ T("pivot fills a missing sum cell with 0 and totals the row", () => { const p = 
 T("left join keeps unmatched left rows and flags duplicate right keys", () => { const j = D.join([{ id: "1" }, { id: "2" }], [{ id: "1", name: "x" }, { id: "1", name: "y" }], { leftKey: "id", type: "left" }); assert.ok(j.unmatched.includes("2")); assert.ok(j.duplicateKeys.includes("1")); assert.strictEqual(j.rows.find((r) => r.id === "1").name, "x"); });
 T("inner join drops unmatched left rows", () => { const j = D.join([{ id: "1" }, { id: "2" }], [{ id: "1", v: "a" }], { leftKey: "id", type: "inner" }); assert.strictEqual(j.rows.length, 1); });
 
+// ── prototype-token op rejected (gap found + closed this pass) ───────────────
+// OPS["constructor"] used to resolve via Object.prototype, so filter silently kept
+// EVERY row instead of erroring.
+T("filter op 'constructor' errors, does not keep all rows", () => { let threw = false; try { D.filter([{ n: 1 }, { n: 2 }], { col: "n", op: "constructor", value: 1 }); } catch { threw = true; } assert.ok(threw); });
+T("filter op 'toString' errors too", () => { let threw = false; try { D.filter([{ n: 1 }], { col: "n", op: "toString", value: 1 }); } catch { threw = true; } assert.ok(threw); });
+T("a real op still filters correctly after the guard", () => assert.deepStrictEqual(D.filter([{ n: 1 }, { n: 2 }, { n: 3 }], { col: "n", op: "eq", value: 2 }), [{ n: 2 }]));
+
 console.log(`\n${fail ? "" : "OK — "}${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

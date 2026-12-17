@@ -81,7 +81,15 @@ const finance = {
 
 // --- base / radix conversion -------------------------------------------------
 function convertBase(value, fromBase = 10, toBase = 16) {
-  const n = parseInt(String(value).trim(), fromBase);
+  const raw = String(value).trim();
+  if (!(fromBase >= 2 && fromBase <= 36 && toBase >= 2 && toBase <= 36)) return { error: "base must be between 2 and 36" };
+  // Validate EVERY digit is legal for fromBase. parseInt alone stops at the first
+  // bad character and silently returns the partial value — so "12" in base 2 would
+  // come back as 1, and "10 apples" as 10. Reject those instead.
+  const body = raw.replace(/^[+-]/, "").toLowerCase();
+  const bad = !/^[+-]?[0-9a-z]+$/i.test(raw) || [...body].some((ch) => (ch <= "9" ? ch.charCodeAt(0) - 48 : ch.charCodeAt(0) - 87) >= fromBase);
+  if (bad) return { error: `"${value}" isn't a valid base-${fromBase} number` };
+  const n = parseInt(raw, fromBase);
   if (Number.isNaN(n)) return { error: `"${value}" isn't a valid base-${fromBase} number` };
   return { value: String(value), fromBase, toBase, result: n.toString(toBase).toUpperCase(), decimal: n };
 }

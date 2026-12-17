@@ -122,8 +122,10 @@ const OPS = {
 
 // Keep rows where column `col` relates to `value` by `op` (see OPS).
 function filter(rows, { col, op = "eq", value } = {}) {
+  // own-property only, or "constructor"/"toString" resolve to Object.prototype and
+  // the filter silently keeps every row instead of erroring.
+  if (!Object.prototype.hasOwnProperty.call(OPS, op)) throw new Error(`unknown filter op '${op}' (have: ${Object.keys(OPS).join(", ")})`);
   const fn = OPS[op];
-  if (!fn) throw new Error(`unknown filter op '${op}' (have: ${Object.keys(OPS).join(", ")})`);
   return rows.filter((r) => fn(r[col], value));
 }
 

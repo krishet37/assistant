@@ -27,4 +27,13 @@ A("fix_tone defaults when no tone given", async () => { const { llm, cap } = cap
 A("translate defaults to English", async () => { const { llm, cap } = capLlm({ output: "x" }); await TS.transform("bonjour", { op: "translate", llm }); assert.ok(/into English/.test(cap.arg.system)); });
 A("a missing output coerces to empty string", async () => { const { llm } = capLlm({}); const r = await TS.transform("hi", { op: "proofread", llm }); assert.strictEqual(r.output, ""); });
 
+// ── prototype-token ops are rejected (gap found + closed this pass) ──────────
+// "toString"/"constructor"/"valueOf" used to pass as valid ops (inherited from
+// Object.prototype) and would build a garbage prompt + spend a real model call.
+A("op 'toString' is rejected, not run", async () => { const { llm } = capLlm({ output: "x" }); let threw = false; try { await TS.transform("hi", { op: "toString", llm }); } catch { threw = true; } assert.ok(threw); });
+A("op 'constructor' is rejected, not run", async () => { const { llm } = capLlm({ output: "x" }); let threw = false; try { await TS.transform("hi", { op: "constructor", llm }); } catch { threw = true; } assert.ok(threw); });
+A("op 'valueOf' is rejected, not run", async () => { const { llm } = capLlm({ output: "x" }); let threw = false; try { await TS.transform("hi", { op: "valueOf", llm }); } catch { threw = true; } assert.ok(threw); });
+A("a rejected op never reaches the model (no spend)", async () => { let called = false; const llm = { structured: async () => { called = true; return { output: "x" }; } }; try { await TS.transform("hi", { op: "toString", llm }); } catch {} assert.strictEqual(called, false); });
+A("a genuine op still runs after the guard", async () => { const { llm, cap } = capLlm({ output: "ok" }); const r = await TS.transform("hello", { op: "proofread", llm }); assert.ok(r.op === "proofread" && cap.arg); });
+
 (async () => { for (const [n, fn] of seq) { try { await fn(); pass++; } catch (e) { fail++; console.log("FAIL ", n, "\n      ", String((e && e.message) || e).split("\n")[0]); } } console.log(`\n${fail ? "" : "OK — "}${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0); })();
