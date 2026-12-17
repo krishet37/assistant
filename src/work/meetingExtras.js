@@ -77,4 +77,61 @@ function preBrief(names, opts = {}) {
     .filter((p) => p && p.open > 0);
 }
 
-module.exports = { perAttendee, renderPerAttendee, draftNotifications, preBrief, MSGS_SCHEMA };
+const firstName = (s) => String(typeof s === "string" ? s : (s && (s.name || s.email)) || "").trim().split(/\s+/)[0].toLowerCase();
+const sameFirst = (a, b) => firstName(a) && firstName(a) === firstName(b);
+
+// Richer pre-meeting prep, composed from injected sources (pure & testable — the
+// caller wires in the ledger, the mail read, and recent meetings):
+//   prep({ title, attendees, whoOwes, mail, priorMeetings })
+//     whoOwes      : records.whoOwesWhom() -> { people:[{name,iOwe,theyOwe}] }
+//     mail         : mailInsights.analyze() -> { needsReply, waitingOn } (or null)
+//     priorMeetings: [{ title, date, attendees, analysis }]
+// -> { title, attendees, perPerson:[{name, youOwe, theyOwe, mailToAnswer, waitingOn, open}],
+//      prior, priorDecisions, youOweTotal }
+function prep({ title = "meeting", attendees = [], whoOwes = { people: [] }, mail = null, priorMeetings = [] } = {}) {
+  const names = (attendees || []).map((a) => (typeof a === "string" ? a : a && (a.name || a.email))).filter(Boolean);
+  const perPerson = names.map((name) => {
+    const p = (whoOwes.people || []).find((x) => sameFirst(x.name, name));
+    const youOwe = p ? p.iOwe || [] : [];
+    const theyOwe = p ? p.theyOwe || [] : [];
+    const mailToAnswer = mail && mail.needsReply ? mail.needsReply.filter((m) => sameFirst(m.from, name)) : [];
+    const waitingOn = mail && mail.waitingOn ? mail.waitingOn.filter((m) => sameFirst(m.who, name)) : [];
+    return { name, youOwe, theyOwe, mailToAnswer, waitingOn, open: youOwe.length + theyOwe.length + mailToAnswer.length + waitingOn.length };
+  });
+  const prior = (priorMeetings || [])
+    .filter((m) => (m.attendees || []).some((at) => names.some((n) => sameFirst(typeof at === "string" ? at : at && at.name, n))))
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)))[0] || null;
+  const priorDecisions = prior && prior.analysis ? prior.analysis.decisions || [] : [];
+  const youOweTotal = perPerson.reduce((s, p) => s + p.youOwe.length + p.mailToAnswer.length, 0);
+  return { title, attendees: names, perPerson, prior: prior ? { title: prior.title, date: prior.date } : null, priorDecisions, youOweTotal };
+}
+
+function renderPrep(b) {
+  const active = b.perPerson.filter((p) => p.open > 0);
+  const L = [`Before "${b.title}"${b.attendees.length ? ` with ${b.attendees.join(", ")}` : ""}:`];
+  if (b.youOweTotal) L.push(`You owe ${b.youOweTotal} thing${b.youOweTotal === 1 ? "" : "s"} to people in this meeting.`);
+  for (const p of active) {
+    L.push(`${p.name}:`);
+    p.youOwe.forEach((f) => L.push(`  ☐ you owe: ${f.what}${f.due ? ` (by ${String(f.due).slice(0, 10)})` : ""}`));
+    p.mailToAnswer.forEach((m) => L.push(`  ✉ reply owed: ${m.subject}`));
+    p.theyOwe.forEach((f) => L.push(`  ⏳ they owe you: ${f.what}`));
+    p.waitingOn.forEach((m) => L.push(`  ↩ waiting on: ${m.subject}`));
+  }
+  if (b.priorDecisions.length) { L.push(`From last time (${b.prior.date}):`); b.priorDecisions.forEach((d) => L.push(`  • ${d}`)); }
+  if (active.length === 0 && !b.priorDecisions.length) L.push("Nothing open with these people — you're clear.");
+  return L.join("\n");
+}
+
+// Per-person nudge seeds from a meeting analysis — one short line per attendee
+// about what THEY now own, ready to drop into a message (never auto-sent).
+function nudgeLines(analysis, { title } = {}) {
+  const t = title || (analysis && analysis.title) || "our meeting";
+  return perAttendee(analysis)
+    .filter((p) => p.owns.length)
+    .map((p) => ({
+      who: p.name,
+      text: `Hi ${p.name} — from ${t}, you're on: ${p.owns.map((o) => `${o.what}${o.due ? ` (by ${o.due})` : ""}`).join("; ")}.`,
+    }));
+}
+
+module.exports = { perAttendee, renderPerAttendee, draftNotifications, preBrief, prep, renderPrep, nudgeLines, MSGS_SCHEMA };

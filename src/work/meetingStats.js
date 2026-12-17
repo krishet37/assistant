@@ -73,6 +73,44 @@ function unanswered(lines = [], { meName = "Me", window = 2, later = 8 } = {}) {
   return out;
 }
 
+// Participation equity — on top of stats(), who dominated and who was quiet, so a
+// manager can see a lopsided meeting at a glance. Shares below are meaningful only
+// when voices were actually separated (speakers > 1).
+function participation(linesOrText, { meName = "Me" } = {}) {
+  const lines = typeof linesOrText === "string" ? parseLines(linesOrText) : linesOrText || [];
+  const st = stats(lines, { meName });
+  const n = st.people.length;
+  const round = (x) => Math.round(x * 10) / 10;
+  if (st.singleSpeaker) return { meaningful: false, speakers: n, reason: n <= 1 ? "voices not separated or a single speaker" : undefined, people: st.people };
+  const fair = 100 / n;
+  const dominant = st.people.filter((p) => p.share >= Math.max(50, fair * 2)).map((p) => ({ speaker: p.speaker, share: p.share }));
+  const quiet = st.people.filter((p) => p.share < fair / 2).map((p) => ({ speaker: p.speaker, share: p.share }));
+  const me = st.people.find((p) => p.isMe) || null;
+  const top = st.people[0];
+  return {
+    meaningful: true,
+    speakers: n,
+    fairShare: round(fair),
+    totalWords: st.totalWords,
+    top: { speaker: top.speaker, share: top.share },
+    spread: st.people[0].share - st.people[n - 1].share,
+    dominant,
+    quiet,
+    balanced: dominant.length === 0 && quiet.length === 0,
+    you: me ? { share: me.share, low: me.share < fair / 2, dominated: me.share >= Math.max(50, fair * 2) } : null,
+    people: st.people,
+  };
+}
+
+function renderParticipation(p) {
+  if (!p.meaningful) return "Talk-time isn't available (voices weren't separated).";
+  const L = [`Talk-time (${p.speakers} speakers, fair share ${p.fairShare}%): ` + p.people.map((x) => `${x.speaker} ${x.share}%`).join(", ")];
+  if (p.dominant.length) L.push("Dominated by: " + p.dominant.map((d) => `${d.speaker} (${d.share}%)`).join(", "));
+  if (p.quiet.length) L.push("Barely spoke: " + p.quiet.map((q) => `${q.speaker} (${q.share}%)`).join(", "));
+  if (p.balanced) L.push("Participation was balanced.");
+  return L.join("\n");
+}
+
 function render({ stats: st, unanswered: un = [] } = {}) {
   const lines = [];
   if (st && st.people.length > 1) lines.push("Who spoke: " + st.people.map((p) => `${p.speaker} ${p.share}%`).join(", "));
@@ -86,4 +124,4 @@ function analyse(linesOrText, { meName = "Me" } = {}) {
   return { stats: st, unanswered: un, text: render({ stats: st, unanswered: un }) };
 }
 
-module.exports = { parseLines, stats, unanswered, render, analyse };
+module.exports = { parseLines, stats, unanswered, render, analyse, participation, renderParticipation };
