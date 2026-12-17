@@ -47,5 +47,24 @@ T("luhnOk rejects too-short digit strings", () => assert.ok(!R.luhnOk("12345")))
 // ── null safety ──────────────────────────────────────────────────────────────
 T("null input → empty redacted, total 0", () => { const r = R.redact(null); assert.strictEqual(r.redacted, ""); assert.strictEqual(r.total, 0); });
 
+// ── leaks found by this depth pass, now closed ───────────────────────────────
+// Each of these LEAKED before the redactor learned alternate card separators,
+// IPv6, and India-specific IDs — the kind of shallowness this sweep hunts for.
+T("a DOT-separated card is redacted (was leaking)", () => { const r = R.redact("4111.1111.1111.1111"); assert.ok(/\[CARD\]/.test(r.redacted) && !/4111/.test(r.redacted)); });
+T("redacting a spaced card keeps the following word's space", () => assert.ok(/\[CARD\] now/.test(R.redact("pay 4111 1111 1111 1111 now").redacted)));
+T("a full IPv6 address is redacted (was leaking)", () => { const r = R.redact("host 2001:0db8:85a3:0000:0000:8a2e:0370:7334"); assert.ok(/\[IP\]/.test(r.redacted) && !/2001/.test(r.redacted)); });
+T("a COMPRESSED IPv6 is fully redacted, not just its head", () => assert.strictEqual(R.redact("host 2001:db8:85a3::8a2e:370:7334 up").redacted, "host [IP] up"));
+T("loopback ::1 is redacted", () => assert.strictEqual(R.redact("ping ::1 now").redacted, "ping [IP] now"));
+T("an Indian PAN is redacted (was leaking)", () => assert.strictEqual(R.redact("my pan ABCDE1234F ok").redacted, "my pan [PAN] ok"));
+T("Aadhaar printed 4-4-4 is labelled AADHAAR, not PHONE", () => assert.strictEqual(R.redact("aadhaar 1234 5678 9012 done").redacted, "aadhaar [AADHAAR] done"));
+T("Aadhaar with hyphens is redacted", () => assert.ok(/\[AADHAAR\]/.test(R.redact("1234-5678-9012").redacted)));
+T("a 16-digit card is NOT fragmented into an Aadhaar label", () => assert.strictEqual(R.redact("4111 1111 1111 1111").redacted, "[CARD]"));
+T("a lowercase pan-like word is left alone", () => assert.strictEqual(R.redact("abcde1234f lower").redacted, "abcde1234f lower"));
+// false-positive guards: the new patterns must not over-redact ordinary text
+T("a clock time HH:MM is not mistaken for IPv6", () => assert.strictEqual(R.redact("meet at 12:34").redacted, "meet at 12:34"));
+T("a clock time HH:MM:SS is not mistaken for IPv6", () => assert.strictEqual(R.redact("started 09:30:15 UTC").redacted, "started 09:30:15 UTC"));
+T("an aspect ratio 16:9 is not redacted", () => assert.strictEqual(R.redact("video is 16:9").redacted, "video is 16:9"));
+T("PAN + Aadhaar + IPv6 together all count in the report", () => { const r = R.redact("ABCDE1234F 1234 5678 9012 ::1"); assert.strictEqual(r.total, 3); });
+
 console.log(`\n${fail ? "" : "OK — "}${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
