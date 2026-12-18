@@ -72,9 +72,9 @@ function parseActionTable(text) {
 function parseTopics(text) {
   const L = lines(text);
   let a = L.findIndex((l) => /^(key )?discussion points?|^discussion|^key points|^minutes$/i.test(l));
-  let b = L.findIndex((l, i) => i > a && /^action (items?|points?)\s*:?$/i.test(l));
   if (a < 0) a = L.findIndex((l) => /^agenda$/i.test(l));
   if (a < 0) return [];
+  let b = L.findIndex((l, i) => i > a && NEXT_SEC.test(l));
   if (b < 0) b = L.length;
   const body = L.slice(a + 1, b).filter(Boolean);
   const topics = [];
@@ -115,15 +115,53 @@ function owedToFrom(what) {
 
 const splitOwners = (o) => String(o || "").split(/\s*(?:&|,|\/|\band\b|\+)\s*/i).map((x) => x.trim()).filter(Boolean);
 
+// Section headers that end the "Decisions" and "Key Discussion Points" blocks.
+const NEXT_SEC = /^(action (items?|points?)|key discussion points?|discussion points?|discussion|agenda|attendees?|participants?|present|next steps?|follow[- ]?ups?|notes?|aob|any other business|decisions?( taken| made)?|key decisions?)\s*:?$/i;
+
+// "Decisions", "Decisions Taken/Made", "Key Decisions" -> ["...", "..."].
+// The header may carry the decisions inline after a colon ("Decisions: a; b").
+function parseDecisions(text) {
+  const L = lines(text);
+  const strip = (l) => l.replace(/^[-•*‣◦·]\s*/, "").replace(/^\d{1,3}[.)]\s*/, "").replace(/^decided\s*(?:that|to|:)?\s*/i, "").trim();
+  const keep = (d) => d.length > 3;
+  const out = [];
+  const seen = new Set();
+  const push = (d) => { const t = strip(d); const k = t.toLowerCase(); if (keep(t) && !seen.has(k)) { seen.add(k); out.push(t); } };
+  for (let i = 0; i < L.length; i++) {
+    const h = L[i].match(/^(?:key )?decisions?(?: taken| made)?\s*:?\s*(.*)$/i);
+    if (!h) continue;
+    if (h[1] && h[1].trim()) { h[1].split(/\s*[;•]\s*|\s{2,}/).forEach(push); continue; }
+    for (let j = i + 1; j < L.length; j++) {
+      const l = L[j];
+      if (!l) { if (out.length && L.slice(j).some((x, k) => k < 3 && NEXT_SEC.test(x))) break; continue; }
+      if (NEXT_SEC.test(l)) break;
+      push(l);
+    }
+    break;
+  }
+  return out;
+}
+
+// Is this status an "already finished" marker? Robust to real phrasings like
+// "Yes, completed", "100% done", "shared yesterday" — but a pending/negated
+// status ("not done yet", "pending completion", "in progress") stays open.
+function statusDone(status) {
+  const s = String(status || "").toLowerCase().trim();
+  if (!s) return false;
+  if (/\b(not|no\b|yet to|to be|awaiting|pending|in progress|wip|open|todo|to do|on-?going|partially|partial|blocked|on hold)\b/.test(s)) return false;
+  return /\b(done|complete|completed|closed|finished|shared|sent|delivered|resolved|submitted|wrapped up|signed off)\b/.test(s);
+}
+
 // parse(text, { today }) -> analysis | null
 function parse(text, { today, minRows = 2 } = {}) {
   const rows = parseActionTable(text);
   if (rows.length < minRows) return null;
   const topics = parseTopics(text);
+  const decisions = parseDecisions(text);
   const actionItems = rows.map((r) => {
     const tl = parseTimeline(r.timeline || "", { today });
     const statusTl = r.status ? parseTimeline(r.status, { today }) : null;
-    const done = tl.kind === "done" || (statusTl && statusTl.kind === "done");
+    const done = tl.kind === "done" || (statusTl && statusTl.kind === "done") || statusDone(r.status);
     return {
       what: r.what.replace(/\s+/g, " ").trim(),
       owner: r.owner ? r.owner.replace(/\s+/g, " ").trim() : undefined,
@@ -143,10 +181,10 @@ function parse(text, { today, minRows = 2 } = {}) {
   const open = actionItems.filter((x) => !x.done).length;
   return {
     title: t,
-    summary: `${topics.length ? `Discussed ${topics.length} topic${topics.length === 1 ? "" : "s"}: ${topics.map((x) => x.topic).join("; ")}. ` : ""}${actionItems.length} action items (${open} open).`,
+    summary: `${topics.length ? `Discussed ${topics.length} topic${topics.length === 1 ? "" : "s"}: ${topics.map((x) => x.topic).join("; ")}. ` : ""}${decisions.length ? `${decisions.length} decision${decisions.length === 1 ? "" : "s"}. ` : ""}${actionItems.length} action items (${open} open).`,
     attendees: [...people].filter((p) => !/^all\b/i.test(p)).map((name) => ({ name })),
     discussed: topics,
-    decisions: [],
+    decisions,
     actionItems,
     notifications: [],
     followUps: [],
@@ -154,4 +192,4 @@ function parse(text, { today, minRows = 2 } = {}) {
   };
 }
 
-module.exports = { parse, parseActionTable, parseTopics, owedToFrom, splitOwners, title };
+module.exports = { parse, parseActionTable, parseTopics, parseDecisions, statusDone, owedToFrom, splitOwners, title };
