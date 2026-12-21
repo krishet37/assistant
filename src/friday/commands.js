@@ -30,6 +30,12 @@ const due = (f) => {
 // last mail lists shown, so "draft reply 2" / "track 3" refer to what you saw
 const session = { needsReply: [], waitingOn: [] };
 
+// Saving an Outlook DRAFT is auto-approved: a draft is never sent (you review and
+// send it yourself in Outlook), and the user just typed the command that drafts
+// it, so the typed command is the consent. Any step that actually sends, deletes
+// or changes the machine still goes through the real approval prompt.
+const saveDraftApprove = async () => true;
+
 async function handle(message, cap, ctx, io) {
   const low = message.toLowerCase().trim();
   const { say, meta, confirm } = io;
@@ -185,7 +191,7 @@ async function handle(message, cap, ctx, io) {
     if (process.platform === "win32" && (await confirm("save these as drafts in Outlook? (y/n)"))) {
       for (const x of r.messages) {
         const to = lookupEmail(x.who);
-        const d = await outlook.createDraft({ to: to || "", subject: `${last.title} — update`, body: x.text, approve: async () => true });
+        const d = await outlook.createDraft({ to: to || "", subject: `${last.title} — update`, body: x.text, approve: saveDraftApprove });
         meta(d.ok ? `draft for ${x.who}${to ? ` <${to}>` : " (add the address)"} saved in Outlook → Drafts` : `couldn't save the draft for ${x.who}: ${d.error || "declined"}`);
       }
     }
@@ -235,7 +241,7 @@ async function handle(message, cap, ctx, io) {
     say(`Reminder for ${f.who}:\n\n${r.body}`);
     if (process.platform === "win32" && (await confirm("save it as a draft in Outlook? (y/n)"))) {
       const to = lookupEmail(f.who);
-      const d = await outlook.createDraft({ to: to || "", subject: r.subject || `Following up: ${f.what}`, body: r.body, approve: async () => true });
+      const d = await outlook.createDraft({ to: to || "", subject: r.subject || `Following up: ${f.what}`, body: r.body, approve: saveDraftApprove });
       meta(d.ok ? `saved in Outlook → Drafts${to ? ` (to ${to})` : " — add the address"}. Friday never sends.` : "couldn't save the draft: " + (d.error || "declined"));
     }
     return true;
@@ -285,7 +291,7 @@ async function handle(message, cap, ctx, io) {
     const d = await cap.mail.draftReply(thread, { intent: m[2] || "", language: lang });
     say(`Draft reply (${language.NAMES[lang]}) to "${x.subject}":\n\n${d.body}`);
     if (process.platform === "win32" && (await confirm("save it as a reply draft in Outlook? (y/n)"))) {
-      const r = await outlook.createDraft({ replyTo: x.id, replyAll: false, subject: x.subject, body: d.body, approve: async () => true });
+      const r = await outlook.createDraft({ replyTo: x.id, replyAll: false, subject: x.subject, body: d.body, approve: saveDraftApprove });
       meta(r.ok ? r.note : "couldn't save it: " + (r.error || "declined"));
     }
     return true;
@@ -525,7 +531,7 @@ async function runHabit(h, rec, cap, ctx, io) {
     const att = (rec.attendees || []).map((a) => a.email || lookupEmail(a.name)).filter((e) => e && !profile.isMe(e));
     const to = sig === "mail:recap" ? att.join("; ") : sig.slice(8);
     const body = MC.renderNotes(rec.analysis || {});
-    const d = await outlook.createDraft({ to, subject: `${rec.title} — notes & action items`, body, approve: async () => true });
+    const d = await outlook.createDraft({ to, subject: `${rec.title} — notes & action items`, body, approve: saveDraftApprove });
     io.meta(d.ok ? `saved in Outlook → Drafts${to ? ` (to ${to})` : " — add recipients"}. Review and send it yourself.` : "couldn't save the draft: " + (d.error || "declined"));
   }
 }

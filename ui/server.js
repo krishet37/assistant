@@ -43,8 +43,15 @@ function createServer() {
     // cross-site POSTs from web pages (which could otherwise drive /ask).
     const remote = String(req.socket.remoteAddress || "");
     if (!/^(127\.|::1$|::ffff:127\.)/.test(remote)) { res.writeHead(403); res.end("local only"); return; }
+    // DNS-rebinding guard: a malicious site can resolve its name to 127.0.0.1 so
+    // the browser connects here (remoteAddress is local), but the Host header is
+    // still the attacker's domain. Only our own hostnames are allowed through.
+    const hostname = String(req.headers.host || "").replace(/:\d+$/, "").replace(/^\[|\]$/g, "");
+    if (hostname && !["127.0.0.1", "localhost", "::1"].includes(hostname.toLowerCase())) { res.writeHead(403); res.end("bad host"); return; }
+    // Cross-site POSTs are refused. A sandboxed iframe sends `Origin: null`, and
+    // `file://` is not us, so neither is allowed — only our own origins.
     const origin = req.headers.origin;
-    if (req.method === "POST" && origin && !/^(https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?|file:\/\/|null)$/.test(origin)) { res.writeHead(403); res.end("cross-site request refused"); return; }
+    if (req.method === "POST" && origin && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) { res.writeHead(403); res.end("cross-site request refused"); return; }
     if (u.pathname === "/" || u.pathname === "/island.html") {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       fs.createReadStream(ISLAND).pipe(res);
