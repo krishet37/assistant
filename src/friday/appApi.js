@@ -42,6 +42,15 @@ const ENROL_SCRIPT = "Hi, this is my normal speaking voice. I'm reading this so 
   "The quick brown fox jumps over the lazy dog. We moved the review to Thursday at four, and I'll send the updated numbers before then. " +
   "Could you check whether the budget for the pilot is still twelve lakh?";
 
+const healthLine = (h) => [
+  `model: ${h.ollamaRunning ? (h.model || "ollama") : (h.backend === "anthropic" ? "Claude" : "off")}`,
+  `Whisper: ${h.whisperOk ? "on" : "off"}`,
+  `mail: ${h.mailSyncedAt ? "synced " + String(h.mailSyncedAt).slice(0, 10) : "not synced"}`,
+  `backup: ${h.lastBackup ? "last " + String(h.lastBackup).slice(0, 10) : "none"}${h.backupDirSet ? "" : " (this PC only)"}`,
+  `voice: ${h.voiceEnrolled ? "enrolled" : "not taught"}`,
+  `name: ${h.nameSet ? "set" : "not set"}`,
+].join(" · ");
+
 function createAppApi({ cap, emit = () => {}, approve = async () => false, listenImpl = require("../desktop/listen"), now = () => new Date() } = {}) {
   let live = null; // { mode, title, startedAt, handle, transcript }
   let lastMeeting = null; // the meeting just stopped: its speakers can still be renamed
@@ -631,6 +640,30 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
     },
     backupNow() { const r = require("../work/backup").backupNow(); if (r.ok) { try { profile.save({ lastBackup: new Date().toISOString() }); } catch {} } return r; },
     dismissCorruptionNotice() { records.clearCorruptionNotice(); return true; },
+    async health() {
+      let ollama = { running: false }; try { ollama = await llmClient.ollamaStatus(); } catch {}
+      let whisper = { ok: false }; try { whisper = require("../desktop/whisper").config(); } catch {}
+      let mailSyncedAt = null; try { const mm = mailNow(); mailSyncedAt = mm ? mm.syncedAt : null; } catch {}
+      let voiceEnrolled = false; try { voiceEnrolled = !!require("../desktop/voiceprint").loadOwner(); } catch {}
+      const p = profile.load();
+      return { backend: llmClient.backend(), ollamaRunning: !!ollama.running, model: ollama.model || p.ollamaModel || null, whisperOk: !!whisper.ok, mailSyncedAt, lastBackup: p.lastBackup || null, backupDirSet: !!process.env.FRIDAY_BACKUP_DIR, voiceEnrolled, nameSet: !!profile.me().name, line: "" };
+    },
+    // Turn saved meetings + their corrected items into gold eval cases.
+    exportEvalCases() {
+      const fs = require("fs"), path = require("path");
+      const FE = require("../work/feedbackExport");
+      const dir = path.join(require("./paths").ROOT, "eval", "cases");
+      fs.mkdirSync(dir, { recursive: true });
+      let written = 0, skipped = 0;
+      for (const r of records.listRecords().filter((x) => x.kind === "meeting")) {
+        let transcript = "";
+        try { if (r.transcriptPath && fs.existsSync(r.transcriptPath)) transcript = fs.readFileSync(r.transcriptPath, "utf8"); } catch {}
+        if (!transcript) { skipped++; continue; }
+        const fus = records.listFollowUps({ status: "all", now }).filter((f) => f.sourceId === r.id);
+        try { fs.writeFileSync(path.join(dir, `meeting-${r.id}.json`), JSON.stringify(FE.toEvalCase({ ...r, transcript }, fus), null, 2)); written++; } catch { skipped++; }
+      }
+      return { written, skipped, dir };
+    },
     mergeItems(keepId, dropId) { const r = records.mergeFollowUps(keepId, dropId); if (r.error) throw new Error(r.error); return r; },
     // A one-line "what needs you today" for a daily nudge / notification.
     dailySummary() {
@@ -660,6 +693,11 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
       if ((dm = msg.match(/^(?:prep(?: for)?|dossier(?: for)?|about|1:1 with|one[- ]on[- ]one with|brief me on)\s+(.{1,40}?)\??$/i))) { const PD = require("../work/personDossier"); return { lines: [{ kind: "meta", text: PD.render(api.dossier(dm[1].trim())) }] }; }
       if (/^(scan mail|find actions?(?: in| from) mail|mail actions?|pull actions? from mail)\??$/i.test(msg)) { const r = api.scanMailActions(); if (!r.synced) return { lines: [{ kind: "meta", text: 'Mail isn\'t synced — say "mail sync" first.' }] }; if (!r.items.length) return { lines: [{ kind: "meta", text: "No clear commitments found in recent mail." }] }; const add = api.addMailActions(r.items); return { lines: [{ kind: "meta", text: `Found ${r.items.length} commitment(s) in mail; added ${add.added} to the ledger. These are a best guess — edit or close any that aren't right.` }] }; }
       if (/^(chase all(?: overdue)?|chase everyone|nudge everyone)\??$/i.test(msg)) { const r = await api.chaseAll(); return { lines: [{ kind: "meta", text: r.saved ? `Drafted ${r.saved} reminder(s) in Outlook → Drafts (${[...new Set(r.people)].join(", ")}). Review and send each yourself.` : r.attempted ? "Couldn't draft the reminders (needs the AI model + Outlook)." : "Nobody is overdue owing you anything right now." }] }; }
+      if (/^(health|status check|setup status|how(?:'s| is) (?:friday|the setup) set ?up)\??$/i.test(msg)) { const hh = await api.health(); return { lines: [{ kind: "meta", text: healthLine(hh) }] }; }
+      if (/^export (?:eval|corrections|feedback)(?: cases)?\??$/i.test(msg)) { const r = api.exportEvalCases(); return { lines: [{ kind: "meta", text: r.written ? `Wrote ${r.written} eval case(s) to eval/cases (skipped ${r.skipped} with no transcript). Run:  node scripts/eval-extraction.js` : "No meetings with a saved transcript to export yet." }] }; }
+      let m2;
+      if ((m2 = msg.match(/^alias\s+(?:add\s+)?(.+?)\s*(?:=|->|\bis\b|\bas\b)\s*(.+)$/i))) { const r = require("../work/aliases").learn(m2[1].trim(), m2[2].trim()); return { lines: [{ kind: "meta", text: r.ok ? `Got it — "${r.from}" means ${r.to}.` : "Couldn't add that alias." }] }; }
+      if (/^aliases$/i.test(msg)) { const l = require("../work/aliases").list(); return { lines: [{ kind: "meta", text: l.length ? "Aliases: " + l.map((x) => `${x.from} → ${x.to}`).join(", ") : 'No aliases yet — say  alias AT = Avery Taylor' }] }; }
       if (/^(?:what(?:'s| is| got)?|anything)\s+(?:done|kept|delivered)\s+(?:by|over|via|in)\s+(?:mail|email|e-mail)\??$|^done by mail\??$/i.test(msg)) {
         const list = api.doneByMail();
         const ME = require("../work/mailEvidence");

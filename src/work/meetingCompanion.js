@@ -404,7 +404,9 @@ function canonicalizePeople(a = {}) {
   const at = (a.attendees || []).map((p) => String(p.name || "").trim()).filter((n) => n && !profile.isMe(n));
   const byFirst = new Map();
   for (const full of at) { const f = full.toLowerCase().split(/\s+/)[0]; if (!byFirst.has(f)) byFirst.set(f, new Set()); byFirst.get(f).add(full); }
-  const one = (p) => {
+  const AL = (() => { try { return require("./aliases"); } catch { return null; } })();
+  const one = (raw) => {
+    const p = AL ? AL.resolve(raw) : raw; // "AT" / "Avery" (learned) -> "Avery Taylor"
     const exact = at.find((n) => n.toLowerCase() === p.toLowerCase());
     if (exact) return exact;
     const set = byFirst.get(p.toLowerCase());

@@ -438,7 +438,13 @@ function editFollowUp(idPart, { direction, who, what, due } = {}) {
       if (!DIRECTIONS.includes(direction)) return { error: `direction must be one of ${DIRECTIONS.join(", ")}` };
       f.direction = direction;
     }
-    if (who != null) { f.who = String(who).trim() || null; if (f.direction === "theirs") f.owner = f.who; else if (f.direction === "mine") f.counterpart = f.who; }
+    if (who != null) {
+      const oldWho = f.who;
+      f.who = String(who).trim() || null;
+      if (f.direction === "theirs") f.owner = f.who; else if (f.direction === "mine") f.counterpart = f.who;
+      // learn a shorthand from the correction ("AT" -> "Avery Taylor"), conservatively
+      if (oldWho && f.who && oldWho !== f.who) { try { require("./aliases").learn(oldWho, f.who, { auto: true }); } catch {} }
+    }
     if (what != null && String(what).trim()) f.what = String(what).trim();
     if (due !== undefined) Object.assign(f, (({ due: d, dueEnd, dueText, timeline, timelineKind }) => ({ due: d, dueEnd, dueText, timeline, timelineKind }))(normalizeDue(due)));
     f.confirmed = true; // a hand edit is a review — stop flagging it

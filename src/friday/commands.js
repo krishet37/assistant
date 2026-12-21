@@ -112,6 +112,46 @@ async function handle(message, cap, ctx, io) {
     return true;
   }
 
+  // ── person aliases ("AT" means "Avery Taylor") ───────────────────────────
+  if (/^aliases$/.test(low)) {
+    const l = require("../work/aliases").list();
+    say(l.length ? "Aliases:\n" + l.map((x) => `  ${x.from} → ${x.to}`).join("\n") : 'no aliases yet — add one with  "alias AT = Avery Taylor"');
+    return true;
+  }
+  if ((m = message.match(/^alias\s+(?:remove|rm|forget)\s+(.+)$/i))) {
+    const r = require("../work/aliases").forget(m[1].trim());
+    say(r.removed ? `forgot alias "${m[1].trim()}".` : `no alias "${m[1].trim()}".`);
+    return true;
+  }
+  if ((m = message.match(/^alias\s+(?:add\s+)?(.+?)\s*(?:=|->|:|\bis\b|\bas\b)\s*(.+)$/i))) {
+    const r = require("../work/aliases").learn(m[1].trim(), m[2].trim());
+    say(r.ok ? `got it — "${r.from}" means ${r.to}.` : "couldn't add that alias (a name can't alias itself or a placeholder).");
+    return true;
+  }
+
+  // ── health + feedback export ──────────────────────────────────────────────
+  if (/^(health|status check|setup status)$/.test(low)) {
+    const p = profile.load();
+    let wh = { ok: false }; try { wh = require("../desktop/whisper").config(); } catch {}
+    let mailAt = null; try { const c = outlook.load(); mailAt = c ? c.syncedAt : null; } catch {}
+    let voice = false; try { voice = !!require("../desktop/voiceprint").loadOwner(); } catch {}
+    say([`name: ${profile.me().name ? "set" : "not set"}`, `Whisper: ${wh.ok ? "on" : "off"}`, `mail: ${mailAt ? "synced " + String(mailAt).slice(0, 10) : "not synced"}`, `backup: ${p.lastBackup ? "last " + String(p.lastBackup).slice(0, 10) : "none"}${process.env.FRIDAY_BACKUP_DIR ? "" : " (this PC only)"}`, `voice: ${voice ? "enrolled" : "not taught"}`].join(" · "));
+    return true;
+  }
+  if (/^export (eval|corrections|feedback)( cases)?$/.test(low)) {
+    const fs = require("fs"), path = require("path"), FE = require("../work/feedbackExport");
+    const dir = path.join(require("./paths").ROOT, "eval", "cases"); fs.mkdirSync(dir, { recursive: true });
+    let written = 0, skipped = 0;
+    for (const r of records.listRecords().filter((x) => x.kind === "meeting")) {
+      let tx = ""; try { if (r.transcriptPath && fs.existsSync(r.transcriptPath)) tx = fs.readFileSync(r.transcriptPath, "utf8"); } catch {}
+      if (!tx) { skipped++; continue; }
+      const fus = records.listFollowUps({ status: "all" }).filter((f) => f.sourceId === r.id);
+      try { fs.writeFileSync(path.join(dir, `meeting-${r.id}.json`), JSON.stringify(FE.toEvalCase({ ...r, transcript: tx }, fus), null, 2)); written++; } catch { skipped++; }
+    }
+    say(written ? `wrote ${written} eval case(s) to eval/cases (skipped ${skipped}). run: node scripts/eval-extraction.js` : "no meetings with a saved transcript to export yet.");
+    return true;
+  }
+
   // ── confirm low-confidence items ────────────────────────────────────────
   if ((m = message.match(/^confirm\s+(all|.+)$/i))) {
     if (/^all$/i.test(m[1].trim())) { const items = records.listUnconfirmed({ workspace: ws.current() }); items.forEach((f) => records.confirmFollowUp(f.id)); say(`confirmed ${items.length} item(s).`); return true; }
