@@ -541,7 +541,7 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
     async settings() {
       const p = profile.load(), me = profile.me();
       const wh = require("../desktop/whisper").config();
-      return { whisper: { ok: wh.ok, problem: wh.problem, model: wh.model ? path.basename(wh.model) : null, lang: wh.lang }, callCapture: listenImpl.kind === "call", name: me.name, emails: me.emails, aliases: me.aliases, language: language.preference(), backend: llmClient.backend(), ollama: await llmClient.ollamaStatus(), ollamaModel: p.ollamaModel || null, openAtLogin: p.openAtLogin !== false, envLocked: { name: !!process.env.FRIDAY_ME_NAME, language: !!process.env.FRIDAY_LANG && process.env.FRIDAY_LANG !== "auto", model: !!process.env.FRIDAY_OLLAMA_MODEL } };
+      return { whisper: { ok: wh.ok, problem: wh.problem, model: wh.model ? path.basename(wh.model) : null, lang: wh.lang }, callCapture: listenImpl.kind === "call", name: me.name, emails: me.emails, aliases: me.aliases, language: language.preference(), backend: llmClient.backend(), ollama: await llmClient.ollamaStatus(), ollamaModel: p.ollamaModel || null, openAtLogin: p.openAtLogin !== false, backupDirSet: !!process.env.FRIDAY_BACKUP_DIR, envLocked: { name: !!process.env.FRIDAY_ME_NAME, language: !!process.env.FRIDAY_LANG && process.env.FRIDAY_LANG !== "auto", model: !!process.env.FRIDAY_OLLAMA_MODEL } };
     },
     saveSettings({ name, emails, language: lang, ollamaModel, openAtLogin } = {}) {
       const patch = {};

@@ -536,6 +536,7 @@ async function renderSettings() {
       h("h2", { style: "margin-top:14px", text: t("s.keys") }), h("p", { class: "small" }, `${t("mic.speak")}: ${hotkeys.speak}`, h("br"), `${t("mic.record")}: ${hotkeys.meeting}`, h("br"), `What should I say?: ${hotkeys.suggest || "Alt+Shift+S"}`),
       h("p", { class: "muted small", text: t("s.data") }),
       h("h2", { style: "margin-top:14px", text: "Backups & updates" }),
+      s.backupDirSet ? null : h("p", { style: "color:var(--dena-ink);background:var(--dena-soft);border:1px solid var(--dena);border-radius:var(--r-s);padding:6px 10px;margin:6px 0", text: "⚠ Backups are on this PC only. Set FRIDAY_BACKUP_DIR in .env to a synced or encrypted folder so a lost laptop doesn't lose them." }),
       h("p", { class: "muted small" }, "A dated copy of your data is saved daily. Set ", h("b", { text: "FRIDAY_BACKUP_DIR" }), " in .env to a synced or encrypted folder (OneDrive, etc.) so a lost laptop doesn't lose your ledger. To update Friday, double-click ", h("b", { text: "Update Friday.bat" }), " in Friday's folder."),
       h("button", { class: "btn small", onclick: (e) => busy(e.currentTarget, async () => { const r = await call("backupNow"); toast(r && r.ok ? `Backed up ${r.files} files.` : "Backup failed: " + ((r && r.error) || "")); }), text: "Back up now" }))));
   view.querySelector("#saveSlot").append(h("button", { class: "btn primary", onclick: async () => {
