@@ -39,11 +39,17 @@ function load() {
   if (fs.existsSync(f)) {
     const raw = fs.readFileSync(f, "utf8");
     try { j = raw.trim() ? JSON.parse(raw) : {}; }
-    catch { const bak = f.replace(/\.json$/i, "") + `.corrupt-${new Date().toISOString().replace(/[:.]/g, "-")}.json`; try { fs.copyFileSync(f, bak); } catch {} j = {}; }
+    catch { const bak = f.replace(/\.json$/i, "") + `.corrupt-${new Date().toISOString().replace(/[:.]/g, "-")}.json`; try { fs.copyFileSync(f, bak); } catch {} _corruptNotice = { at: new Date().toISOString(), backup: bak }; j = {}; }
   }
   const followUps = (Array.isArray(j.followUps) ? j.followUps : []).map((f) => ({ direction: "mine", ...f })); // old items: yours
   return { records: Array.isArray(j.records) ? j.records : [], followUps, trash: Array.isArray(j.trash) ? j.trash : [] };
 }
+// Set when load() finds the store unreadable (and saved a copy aside). The UI
+// shows a banner so a corrupt ledger never silently reads as "nothing owed".
+let _corruptNotice = null;
+function corruptionNotice() { return _corruptNotice; }
+function clearCorruptionNotice() { _corruptNotice = null; }
+
 function save(state) { writeJson(filePath(), state); }
 function mutate(fn) { return withLock(filePath(), () => { const st = load(); const out = fn(st); save(st); return out; }); }
 
@@ -331,6 +337,10 @@ function mergeFollowUps(keepPart, dropPart) {
     keep.alsoIn = [...new Set([...(keep.alsoIn || []), ...(drop.alsoIn || []), drop.sourceTitle].filter(Boolean))];
     keep.confirmed = true;
     keep.updatedAt = new Date().toISOString();
+    // A mistyped id shouldn't throw work away: the dropped item goes to the trash
+    // (restorable for 7 days), not deleted outright.
+    const when = new Date();
+    state.trash.push({ record: { id: id("mrg"), kind: "merge", title: `merged into "${keep.what}"`, date: todayIso() }, followUps: [drop], trashedAt: when.toISOString(), until: new Date(when.getTime() + TRASH_DAYS() * 86400000).toISOString() });
     state.followUps = state.followUps.filter((f) => f.id !== drop.id);
     return { ok: true, keptId: keep.id, dropped: drop.id, what: keep.what };
   });
@@ -550,4 +560,4 @@ function listTrash({ now = new Date() } = {}) {
     .sort((a, b) => (a.trashedAt < b.trashedAt ? 1 : -1));
 }
 
-module.exports = { renamePerson, unnamedPeople, syncMail, snooze, unsnooze, editFollowUp, renameRecord, trashRecord, restoreRecord, deleteForever, listTrash, similar, upsertTracker, whoOwesWhom, saveMeeting, addFollowUp, addMailFollowUp, listFollowUps, listUnconfirmed, confirmFollowUp, confirmReasons, mergeFollowUps, archiveClosed, markDone, reopen, getFollowUp, listRecords, getRecord, lastMeeting, stats, filePath, normalizeDue, DIRECTIONS };
+module.exports = { renamePerson, unnamedPeople, syncMail, snooze, unsnooze, editFollowUp, renameRecord, trashRecord, restoreRecord, deleteForever, listTrash, similar, upsertTracker, whoOwesWhom, saveMeeting, addFollowUp, addMailFollowUp, listFollowUps, listUnconfirmed, confirmFollowUp, confirmReasons, mergeFollowUps, archiveClosed, corruptionNotice, clearCorruptionNotice, markDone, reopen, getFollowUp, listRecords, getRecord, lastMeeting, stats, filePath, normalizeDue, DIRECTIONS };

@@ -149,7 +149,7 @@ function showWindow() {
   win.show(); win.focus();
 }
 
-function createWindow() {
+function createWindow(hidden) {
   win = new BrowserWindow({
     width: 1280, height: 820, minWidth: 940, minHeight: 620, show: false,
     title: "Friday", backgroundColor: "#EDF0F5", icon: ICON_IDLE(),
@@ -158,8 +158,10 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, "app-preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
   });
   win.loadFile(path.join(__dirname, "app.html"));
-  win.once("ready-to-show", () => win.show());
-  setTimeout(() => { if (win && !win.isDestroyed() && !win.isVisible()) win.show(); }, 5000); // never stay invisible
+  if (!hidden) { // --hidden (start-at-login) stays in the tray until the user opens it
+    win.once("ready-to-show", () => win.show());
+    setTimeout(() => { if (win && !win.isDestroyed() && !win.isVisible()) win.show(); }, 5000); // never stay invisible
+  }
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.session.setPermissionRequestHandler((_wc, _perm, cb) => cb(false)); // the page itself gets no mic/camera
@@ -192,22 +194,23 @@ function createWindow() {
 // synced/encrypted folder so a dead laptop doesn't lose the ledger.
 function startDailyChores() {
   const profile = require("../src/friday/profile");
-  const runChores = () => {
-    try {
-      const last = profile.load().lastBackup;
-      if (!last || Date.now() - Date.parse(last) > 23 * 3600 * 1000) { const r = require("../src/work/backup").backupNow(); if (r && r.ok) profile.save({ lastBackup: new Date().toISOString() }); }
-    } catch {}
-    try { const sum = api.dailySummary(); if (Notification.isSupported() && (sum.overdue || sum.today || sum.meetings)) new Notification({ title: "Friday — today", body: sum.line }).show(); } catch {}
-  };
-  setTimeout(runChores, 8000);
-  setInterval(runChores, 24 * 3600 * 1000);
+  const DAY = 24 * 3600 * 1000;
+  const backup = () => { try { const last = profile.load().lastBackup; if (!last || Date.now() - Date.parse(last) > 23 * 3600 * 1000) { const r = require("../src/work/backup").backupNow(); if (r && r.ok) profile.save({ lastBackup: new Date().toISOString() }); } } catch {} };
+  const summary = () => { try { const sum = api.dailySummary(); if (Notification.isSupported() && (sum.overdue || sum.today || sum.meetings)) new Notification({ title: "Friday — today", body: sum.line }).show(); } catch {} };
+  // Back up soon after launch; show the summary at ~9:00 local, then daily.
+  setTimeout(backup, 8000); setInterval(backup, DAY);
+  const now = new Date(), next = new Date(now); next.setHours(9, 0, 0, 0); if (next <= now) next.setDate(next.getDate() + 1);
+  setTimeout(() => { summary(); setInterval(summary, DAY); }, next - now);
 }
 
 app.whenReady().then(() => {
   app.setAppUserModelId("Friday.Assistant");
   // Start with Windows unless the user turned it off in Settings.
-  try { app.setLoginItemSettings({ openAtLogin: require("../src/friday/profile").load().openAtLogin !== false }); } catch {}
-  createWindow();
+  // Register the REAL executable + the entry script, not a bare electron.exe, or
+  // sign-in would launch Electron's default window instead of Friday. --hidden
+  // starts it quietly in the tray.
+  try { app.setLoginItemSettings({ openAtLogin: require("../src/friday/profile").load().openAtLogin !== false, path: process.execPath, args: [path.resolve(__dirname, "app-main.js"), "--hidden"] }); } catch {}
+  createWindow(process.argv.includes("--hidden"));
   tray = new Tray(ICON_IDLE());
   tray.on("click", showWindow);
   setTrayListening(false);

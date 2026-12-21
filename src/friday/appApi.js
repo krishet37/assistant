@@ -115,6 +115,7 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
       const h = now().getHours();
       return {
         greeting: h < 12 ? "morning" : h < 17 ? "afternoon" : "evening",
+        ledgerCorrupt: records.corruptionNotice(),
         workspace: { id: W, name: ws.name(W) },
         stats: records.stats({ now, workspace: W }),
         people: owes.people.map((p) => ({ name: p.name, iOwe: p.iOwe.map(followUp), theyOwe: p.theyOwe.map(followUp) })),
@@ -629,6 +630,7 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
       return { attempted: overdue.length, saved, people };
     },
     backupNow() { const r = require("../work/backup").backupNow(); if (r.ok) { try { profile.save({ lastBackup: new Date().toISOString() }); } catch {} } return r; },
+    dismissCorruptionNotice() { records.clearCorruptionNotice(); return true; },
     mergeItems(keepId, dropId) { const r = records.mergeFollowUps(keepId, dropId); if (r.error) throw new Error(r.error); return r; },
     // A one-line "what needs you today" for a daily nudge / notification.
     dailySummary() {

@@ -38,5 +38,22 @@ T("prunes to keep only the newest N", () => {
   assert.strictEqual(left.length, 5);
 });
 
+T("a data folder living under a parent named 'tmp' still backs up (relative-path exclude)", () => {
+  const src2 = path.join(TMP, "tmp", "data"); // parent segment is 'tmp'
+  fs.mkdirSync(path.join(src2, "records"), { recursive: true });
+  fs.writeFileSync(path.join(src2, "records", "followups.json"), "{}");
+  const r = B.backupNow({ src: src2, dest: path.join(TMP, "store2"), now: new Date("2026-12-14T11:00:00") });
+  assert.ok(r.ok && r.files >= 1, JSON.stringify(r));
+  assert.ok(fs.existsSync(path.join(r.path, "records", "followups.json")));
+});
+
+T("an all-excluded (empty) backup reports failure, not false success", () => {
+  const src3 = path.join(TMP, "emptyish");
+  fs.mkdirSync(path.join(src3, "out"), { recursive: true });
+  fs.writeFileSync(path.join(src3, "out", "only-junk.html"), "x");
+  const r = B.backupNow({ src: src3, dest: path.join(TMP, "store3"), now: new Date("2026-12-14T12:00:00") });
+  assert.strictEqual(r.ok, false);
+});
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

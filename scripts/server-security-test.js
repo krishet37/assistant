@@ -33,6 +33,10 @@ const T = async (name, fn) => { try { await fn(); pass++; } catch (e) { fail++; 
     const r = await req("POST", "/ask", { Host: `127.0.0.1:${port}`, Origin: "https://evil.example.com", "Content-Type": "application/json" });
     assert.strictEqual(r.status, 403);
   });
+  await T("a POST from a different localhost port is refused", async () => {
+    const r = await req("POST", "/ask", { Host: `127.0.0.1:${port}`, Origin: "http://127.0.0.1:3000", "Content-Type": "application/json" });
+    assert.strictEqual(r.status, 403);
+  });
   await T("a POST from our own origin is allowed", async () => {
     const r = await req("POST", "/ask", { Host: `127.0.0.1:${port}`, Origin: `http://127.0.0.1:${port}`, "Content-Type": "application/json" });
     assert.strictEqual(r.status, 200);

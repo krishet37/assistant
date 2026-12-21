@@ -142,6 +142,12 @@ async function renderHome() {
   setTitle(`${t("greet." + home.greeting)}${name ? ", " + name : ""}`, `${home.workspace.name} — ${new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}`);
   const s = home.stats;
   const parts = [];
+  if (home.ledgerCorrupt) view.append(h("div", { class: "notice", style: "border-color:var(--live);background:var(--live-soft)" },
+    h("div", {}, h("b", { text: "Your ledger couldn't be read. " }), "A copy of the unreadable file was saved. Restore a recent backup (Settings → Backups & updates), then reopen Friday."),
+    home.ledgerCorrupt.backup ? h("div", { class: "muted small", text: home.ledgerCorrupt.backup }) : null,
+    h("div", { class: "row" },
+      F.showInFolder && home.ledgerCorrupt.backup ? h("button", { class: "btn small", onclick: () => F.showInFolder(home.ledgerCorrupt.backup), text: "Show the saved copy" }) : null,
+      h("button", { class: "btn small", onclick: async () => { await call("dismissCorruptionNotice"); refresh(); }, text: "Dismiss" }))));
   if (!st.me.configured) view.append(h("div", { class: "notice" }, h("div", { text: "Friday doesn't know your name yet, so it can't tell what you owe from what others owe you — everything lands in “Between others”." }),
     h("div", { class: "row" }, h("button", { class: "btn small primary", onclick: () => go("settings"), text: "Set your name in Settings" }))));
   view.append(h("p", { class: "summary" }, ...sentence(s, home)));

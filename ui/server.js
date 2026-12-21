@@ -48,10 +48,17 @@ function createServer() {
     // still the attacker's domain. Only our own hostnames are allowed through.
     const hostname = String(req.headers.host || "").replace(/:\d+$/, "").replace(/^\[|\]$/g, "");
     if (hostname && !["127.0.0.1", "localhost", "::1"].includes(hostname.toLowerCase())) { res.writeHead(403); res.end("bad host"); return; }
-    // Cross-site POSTs are refused. A sandboxed iframe sends `Origin: null`, and
-    // `file://` is not us, so neither is allowed — only our own origins.
+    // Cross-site POSTs are refused. The Origin must be localhost AND on the SAME
+    // port as this server (compared against the already-validated Host), so a page
+    // from another local dev server can't drive /ask. `null` (sandboxed iframe)
+    // and `file://` throw in the URL parse and are rejected. A same-process POST
+    // with no Origin (the island bridge) is allowed.
     const origin = req.headers.origin;
-    if (req.method === "POST" && origin && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) { res.writeHead(403); res.end("cross-site request refused"); return; }
+    if (req.method === "POST" && origin) {
+      let ok = false;
+      try { const o = new URL(origin); const hport = (String(req.headers.host || "").match(/:(\d+)$/) || [])[1] || ""; const oport = o.port || (o.protocol === "https:" ? "443" : "80"); ok = /^(localhost|127\.0\.0\.1)$/.test(o.hostname) && (!hport || oport === hport); } catch {}
+      if (!ok) { res.writeHead(403); res.end("cross-site request refused"); return; }
+    }
     if (u.pathname === "/" || u.pathname === "/island.html") {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       fs.createReadStream(ISLAND).pipe(res);

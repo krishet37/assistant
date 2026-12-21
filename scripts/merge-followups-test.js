@@ -36,6 +36,16 @@ T("the kept item inherits the blank fields (the due date) and where it appeared"
   assert.ok((keep.alsoIn || []).includes("Tracker"));
 });
 
+T("the dropped item goes to the trash (recoverable), not deleted", () => {
+  const trash = records.listTrash();
+  assert.ok(trash.length >= 1, "a trash entry exists after merge");
+  const entry = trash.find((t) => t.items === 1 && t.kind === "merge");
+  assert.ok(entry, "the merged-away item is in the trash");
+  const r = records.restoreRecord(entry.id);
+  assert.ok(r.ok);
+  assert.ok(records.listFollowUps({ status: "all" }).some((f) => f.id === "drop1"), "restored");
+});
+
 T("merging an item with itself is refused", () => {
   assert.ok(records.mergeFollowUps("keep1", "keep1").error);
 });

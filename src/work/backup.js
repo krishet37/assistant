@@ -27,8 +27,12 @@ function backupNow({ src = dataDir(), dest = defaultDest(), keep = 14, now = new
   const stamp = now.toISOString().replace(/[:.]/g, "-").slice(0, 19);
   const target = path.join(dest, `backup-${stamp}`);
   fs.mkdirSync(target, { recursive: true });
-  fs.cpSync(src, target, { recursive: true, filter: (s) => !EXCLUDE.test(s) });
+  // Match EXCLUDE against the path INSIDE the data folder, not the absolute path
+  // — otherwise a data folder living under e.g. /tmp or a parent named "out"
+  // would exclude everything and silently back up nothing.
+  fs.cpSync(src, target, { recursive: true, filter: (s) => { const rel = path.relative(src, s); return rel === "" || !EXCLUDE.test(rel); } });
   const files = countFiles(target);
+  if (!files) { try { fs.rmSync(target, { recursive: true, force: true }); } catch {} return { ok: false, error: "nothing was backed up (no data files found)" }; }
   prune(dest, keep);
   return { ok: true, path: target, files };
 }
