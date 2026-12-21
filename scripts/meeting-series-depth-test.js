@@ -4,7 +4,7 @@
 // SLIPPAGE when its due date is pushed later, compute cadence, and NOT flag an item
 // that got resolved in the latest meeting. Deterministic, reuses records.similar. No model.
 const assert = require("assert");
-process.env.FRIDAY_ME_NAME = "Madhav";
+process.env.FRIDAY_ME_NAME = "Alex";
 const MS = require("../src/work/meetingSeries");
 const mtg = (title, date, actionItems) => ({ title, date, analysis: { title, actionItems } });
 
@@ -26,14 +26,14 @@ T("distinct meetings stay in separate series", () => assert.strictEqual(MS.group
 
 // ── carryover / slippage ─────────────────────────────────────────────────────
 const series2 = MS.groupSeries([
-  mtg("Standup", "2026-12-03", [{ what: "finalize the vendor contract", owner: "Rahul" }]),
-  mtg("Standup", "2026-12-10", [{ what: "finalize the vendor contract", owner: "Rahul", due: "2026-12-12" }]),
-  mtg("Standup", "2026-12-17", [{ what: "finalize vendor contract", owner: "Rahul", due: "2026-12-20" }]),
+  mtg("Standup", "2026-12-03", [{ what: "finalize the vendor contract", owner: "Morgan" }]),
+  mtg("Standup", "2026-12-10", [{ what: "finalize the vendor contract", owner: "Morgan", due: "2026-12-12" }]),
+  mtg("Standup", "2026-12-17", [{ what: "finalize vendor contract", owner: "Morgan", due: "2026-12-20" }]),
 ])[0];
 T("an item open across 3 meetings is a carryover", () => { const c = MS.carryover(series2); assert.ok(c.some((x) => /vendor contract/.test(x.what) && x.times === 3)); });
 T("carryover records first-seen and last-seen dates", () => { const c = MS.carryover(series2)[0]; assert.strictEqual(c.firstSeen, "2026-12-03"); assert.strictEqual(c.lastSeen, "2026-12-17"); });
 T("a slipped due date is flagged with from→to", () => { const c = MS.carryover(series2).find((x) => x.slipped); assert.strictEqual(c.dueFrom, "2026-12-12"); assert.strictEqual(c.dueTo, "2026-12-20"); });
-T("the owner is carried through", () => assert.strictEqual(MS.carryover(series2)[0].owner, "Rahul"));
+T("the owner is carried through", () => assert.strictEqual(MS.carryover(series2)[0].owner, "Morgan"));
 T("an item resolved in the LATEST meeting is NOT a carryover", () => { const s = MS.groupSeries([mtg("Sync", "2026-12-10", [{ what: "ship the build" }]), mtg("Sync", "2026-12-17", [{ what: "ship the build", done: true }])])[0]; assert.strictEqual(MS.carryover(s).length, 0); });
 T("an item that appears only once is not a carryover", () => { const s = MS.groupSeries([mtg("Sync", "2026-12-10", [{ what: "one-off task" }]), mtg("Sync", "2026-12-17", [{ what: "different thing" }])])[0]; assert.strictEqual(MS.carryover(s).length, 0); });
 T("a carryover with a stable due date is not marked slipped", () => { const s = MS.groupSeries([mtg("Sync", "2026-12-10", [{ what: "write the spec", due: "2026-12-30" }]), mtg("Sync", "2026-12-17", [{ what: "write the spec", due: "2026-12-30" }])])[0]; assert.strictEqual(MS.carryover(s)[0].slipped, false); });

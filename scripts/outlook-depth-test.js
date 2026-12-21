@@ -16,9 +16,9 @@ const seq = [];
 const A = (name, fn) => seq.push([name, fn]);
 
 // ── normalizeMsg ─────────────────────────────────────────────────────────────
-A("recipients keep name/email(lower)/type", () => { const m = OL.normalizeMsg({ to: [{ name: "Priya", email: "Priya@Co.com", type: 2 }] }, "in"); assert.deepStrictEqual(m.to[0], { name: "Priya", email: "priya@co.com", type: 2 }); });
+A("recipients keep name/email(lower)/type", () => { const m = OL.normalizeMsg({ to: [{ name: "Dana", email: "Dana@Co.com", type: 2 }] }, "in"); assert.deepStrictEqual(m.to[0], { name: "Dana", email: "dana@co.com", type: 2 }); });
 A("a missing recipient type defaults to 1 (To)", () => assert.strictEqual(OL.normalizeMsg({ to: [{ email: "x@co.com" }] }, "in").to[0].type, 1));
-A("To/Cc header strings are carried through", () => { const m = OL.normalizeMsg({ toRaw: "Rahul <r@co.com>", ccRaw: "Madhav <m@co.com>" }, "in"); assert.strictEqual(m.toRaw, "Rahul <r@co.com>"); assert.strictEqual(m.ccRaw, "Madhav <m@co.com>"); });
+A("To/Cc header strings are carried through", () => { const m = OL.normalizeMsg({ toRaw: "Morgan <r@co.com>", ccRaw: "Alex <m@co.com>" }, "in"); assert.strictEqual(m.toRaw, "Morgan <r@co.com>"); assert.strictEqual(m.ccRaw, "Alex <m@co.com>"); });
 A("absent header strings normalize to null (not undefined)", () => { const m = OL.normalizeMsg({ to: [] }, "in"); assert.strictEqual(m.toRaw, null); assert.strictEqual(m.ccRaw, null); });
 A("sender address is lower-cased; dir is set", () => { const m = OL.normalizeMsg({ from: "BOSS@Co.com" }, "in"); assert.strictEqual(m.from, "boss@co.com"); assert.strictEqual(m.dir, "in"); });
 A("a non-array 'to' is tolerated", () => assert.deepStrictEqual(OL.normalizeMsg({ to: null }, "out").to, []));
@@ -26,20 +26,20 @@ A("subject falls back to '(no subject)'", () => assert.strictEqual(OL.normalizeM
 
 // ── sync() with an injected run ──────────────────────────────────────────────
 const fakeRaw = {
-  me: "MADHAV@Co.com", meName: "Madhav Kumar", syncedAt: "2026-12-17T09:00:00.000Z",
-  inbox: [{ id: "i1", subject: "Budget", from: "Boss@Co.com", fromName: "Boss", at: "2026-12-17T08:00:00Z", to: [{ name: "Rahul", email: "r@co.com", type: 1 }, { name: "Madhav", email: "madhav@co.com", type: 2 }], toRaw: "Rahul <r@co.com>", ccRaw: "Madhav <madhav@co.com>" }],
-  sent: [{ id: "s1", subject: "Re: Budget", from: "madhav@co.com", at: "2026-12-17T08:30:00Z", to: [{ name: "Boss", email: "boss@co.com", type: 1 }], toRaw: "Boss <boss@co.com>" }],
+  me: "ALEX@Co.com", meName: "Alex Carter", syncedAt: "2026-12-17T09:00:00.000Z",
+  inbox: [{ id: "i1", subject: "Budget", from: "Boss@Co.com", fromName: "Boss", at: "2026-12-17T08:00:00Z", to: [{ name: "Morgan", email: "r@co.com", type: 1 }, { name: "Alex", email: "alex@co.com", type: 2 }], toRaw: "Morgan <r@co.com>", ccRaw: "Alex <alex@co.com>" }],
+  sent: [{ id: "s1", subject: "Re: Budget", from: "alex@co.com", at: "2026-12-17T08:30:00Z", to: [{ name: "Boss", email: "boss@co.com", type: 1 }], toRaw: "Boss <boss@co.com>" }],
   calendar: [],
 };
 const run = async () => fakeRaw;
 
-A("sync lower-cases the owner address", async () => { const c = await OL.sync({ run }); assert.strictEqual(c.me, "madhav@co.com"); });
+A("sync lower-cases the owner address", async () => { const c = await OL.sync({ run }); assert.strictEqual(c.me, "alex@co.com"); });
 A("inbox is tagged dir:in, sent dir:out", async () => { const c = await OL.sync({ run }); assert.strictEqual(c.inbox[0].dir, "in"); assert.strictEqual(c.sent[0].dir, "out"); });
-A("the cc-fix plumbing survives the sync: toRaw/ccRaw reach the cache", async () => { const c = await OL.sync({ run }); assert.strictEqual(c.inbox[0].toRaw, "Rahul <r@co.com>"); assert.strictEqual(c.inbox[0].ccRaw, "Madhav <madhav@co.com>"); });
+A("the cc-fix plumbing survives the sync: toRaw/ccRaw reach the cache", async () => { const c = await OL.sync({ run }); assert.strictEqual(c.inbox[0].toRaw, "Morgan <r@co.com>"); assert.strictEqual(c.inbox[0].ccRaw, "Alex <alex@co.com>"); });
 A("recipient types are preserved through the sync", async () => { const c = await OL.sync({ run }); assert.strictEqual(c.inbox[0].to[0].type, 1); assert.strictEqual(c.inbox[0].to[1].type, 2); });
 A("sent mail with no ccRaw normalizes it to null", async () => { const c = await OL.sync({ run }); assert.strictEqual(c.sent[0].ccRaw, null); });
 A("syncedAt is carried from the raw payload", async () => { const c = await OL.sync({ run }); assert.strictEqual(c.syncedAt, "2026-12-17T09:00:00.000Z"); });
-A("sync learns the owner's address into the profile", async () => { await OL.sync({ run }); const me = require("../src/friday/profile").me(); assert.ok((me.emails || []).includes("madhav@co.com")); });
+A("sync learns the owner's address into the profile", async () => { await OL.sync({ run }); const me = require("../src/friday/profile").me(); assert.ok((me.emails || []).includes("alex@co.com")); });
 
 // ── toHtml ───────────────────────────────────────────────────────────────────
 A("toHtml escapes and turns newlines into <br>", () => { const h = OL.toHtml("a<b>\nc & d"); assert.ok(/a&lt;b&gt;/.test(h) && /<br>/.test(h) && /&amp;/.test(h)); });

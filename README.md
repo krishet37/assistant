@@ -8,10 +8,10 @@ and files stay on your PC. Its screens are in English; it understands and writes
 npm run app          # or double-click "Friday App.bat"
 ```
 
-**Two dashboards.** A switch at the top flips between **Walmart Vriddhi** and
+**Two dashboards.** A switch at the top flips between **Acme Program** and
 **Initiatives**. Each has its own ledger, a *who owes what to whom* table (you ↔ each
 person, both ways, plus what's between others), its own timeline, meetings and mail.
-Items mentioning Walmart or Vriddhi land in Walmart Vriddhi; everything else goes to the
+Items mentioning Acme or Program land in Acme Program; everything else goes to the
 dashboard that's open. Change names or keywords under `workspaces` in `data/profile.json`.
 
 **MoMs and trackers, read exactly.**
@@ -20,7 +20,7 @@ dashboard that's open. Change names or keywords under `workspaces` in `data/prof
   - the team's Excel MoM tracker (one tab per team; Theme / Description / Owner / Assigned On / Timeline / Remarks / Status). Re-importing updates timelines and status instead of duplicating.
   - Teams/Zoom transcripts, which go through the AI.
 - Timelines are kept as people write them: *Immediate*, *Ongoing*, *Done*, *08-Dec-26*, *14–15 December 2026*, *By 31 March 2027*. Each also gets a real date where there is one, so lateness works.
-- "Parul & Manish" makes the item yours, shared with Parul. "Share … with Deepa" means it's owed to Deepa.
+- "Avery & Taylor" makes the item yours, shared with Avery. "Share … with Casey" means it's owed to Casey.
 - The same task appearing in both the MoM and the tracker shows once.
 - The **Timeline** screen lists everything open in date order (late, today and immediate, next 7 days, next 31 days, later, ongoing), with who → whom on every item.
 
@@ -37,7 +37,7 @@ dashboard that's open. Change names or keywords under `workspaces` in `data/prof
 
 **Meetings, live.**
 - **Both sides of the call.** With Whisper set up (below), *Record meeting* captures your mic and what the PC is playing (the Teams/Zoom/Meet call). Lines are labelled with your name and "Them", and transcribed on this PC, Hindi included. Your mic's copy of the call (when you're on speakers) is removed. Without Whisper it falls back to your mic, English only.
-- **What should I say?** Press the button, Ctrl+Enter in the window, or Alt+Shift+S anywhere. Friday reads the last 45 seconds (with the few minutes before as background, plus the brief and your notes) and gives one line to say and up to two extra points. A question aimed at you ("Manish, can you…") is flagged on its own.
+- **What should I say?** Press the button, Ctrl+Enter in the window, or Alt+Shift+S anywhere. Friday reads the last 45 seconds (with the few minutes before as background, plus the brief and your notes) and gives one line to say and up to two extra points. A question aimed at you ("Taylor, can you…") is flagged on its own.
 - **Brief before the meeting.** Each of today's Outlook meetings has a *Brief* button showing what you owe the attendees, what they owe you, what was discussed last time and what's still open from it, and open mail with them. A reminder pops up 10 minutes before. *Record with this brief* gives the live help that context.
 
 **Set up Whisper (local speech-to-text, once).**
@@ -62,7 +62,7 @@ Friday in the tray with the mic off.
   - `minutes <file>` reads a Teams/Zoom/Meet transcript (.vtt, .srt, .docx, .txt).
     Those have real speaker names, so this is the most accurate route for calls.
 - **Follow-ups both ways.** `followups`, `i owe`, `owed to me`,
-  `waiting on Rahul for the invoice by Friday`, `chase <id>` (drafts a polite reminder),
+  `waiting on Morgan for the invoice by Friday`, `chase <id>` (drafts a polite reminder),
   `contacts` (per person: you owe them / they owe you).
 - **Outlook (classic desktop).** `mail sync` reads Inbox, Sent Items and Calendar. Friday
   works out which mails need your reply, who you're waiting on, deadlines written in the

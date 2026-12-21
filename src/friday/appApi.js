@@ -557,7 +557,7 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
     },
     forgetVoice() { return { ok: require("../desktop/voiceprint").forgetOwner() }; },
 
-    // "Speaker B is Priya" / "Caller A is Deepa" / "Speaker B was me" — during the
+    // "Speaker B is Dana" / "Caller A is Casey" / "Speaker B was me" — during the
     // meeting or right after it. The saved transcript is relabelled; "me" also
     // teaches Friday your voice, so the next meeting gets it right by itself.
     renameSpeaker(from, to) {
@@ -575,7 +575,7 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
         if (after !== before) { fs.writeFileSync(f, after); if (!r.ok) r = { ok: true, from, to: toMe ? meN : to, fileOnly: true }; }
       } catch {}
       if (live && live.mode === "meeting") for (const l of live.lines) if (l.speaker && l.speaker.toLowerCase() === String(from).toLowerCase()) l.speaker = toMe ? meN : String(to).trim();
-      // the meeting's follow-ups follow the name (owner "Speaker B" → "Priya", or → yours)
+      // the meeting's follow-ups follow the name (owner "Speaker B" → "Dana", or → yours)
       if (cur.recordId) { const led = records.renamePerson(from, toMe ? "me" : to, { recordId: cur.recordId }); r = { ...r, ok: r.ok || !!led.ok, items: led.changed || 0 }; if (led.changed) emit("meeting", { recordId: cur.recordId }); }
       return r;
     },
@@ -598,7 +598,7 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
         for (const x of list) records.markDone(x.followUpId);
         return { lines: [{ kind: "meta", text: `Closed ${list.length}: ${list.map((x) => x.what).join("; ")}.` }], doneByMail: list };
       }
-      // "recap for Priya" — her recap from the last meeting, saved as an Outlook draft after you say yes
+      // "recap for Dana" — her recap from the last meeting, saved as an Outlook draft after you say yes
       const rc = msg.match(/^(?:draft |write |send )?(?:a )?recaps?(?: (?:mails?|emails?))?(?: (?:for|to) (.{1,40}))?$/i);
       if (rc) {
         let all; try { all = api.recapsByPerson(); } catch (e) { return { lines: [{ kind: "meta", text: "No meeting yet to recap." }] }; }
@@ -612,7 +612,7 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
         const r = await outlook.createDraft({ to: d.to || "", subject: d.subject, body: d.body, approve: async () => true });
         return { lines: [{ kind: "meta", text: r.ok ? `Recap for ${d.name} saved in Outlook → Drafts${d.to ? "" : " — add the address"}. Friday never sends.` : `Couldn't save the draft: ${r.error || "declined"}` }], draft: d };
       }
-      // "what did Priya say about pricing?" — searched in your saved transcripts, locally
+      // "what did Dana say about pricing?" — searched in your saved transcripts, locally
       const sq = require("../work/meetingSearch").parseQuery(msg, { meName: profile.me().name || "Me" });
       if (sq) { const MSR = require("../work/meetingSearch"); const hits = MSR.search(sq, { meName: profile.me().name || "Me" }); return { lines: [{ kind: "meta", text: MSR.render(hits, sq) }], hits }; }
       const sp = msg.match(/^((?:speaker|caller)\s+[a-z]{1,2})\s+(?:is|was)\s+(?:also\s+)?(.{1,40}?)[.!]?$/i);

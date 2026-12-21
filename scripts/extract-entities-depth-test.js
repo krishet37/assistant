@@ -10,14 +10,14 @@ let pass = 0, fail = 0;
 const T = (name, fn) => { try { fn(); pass++; } catch (e) { fail++; console.log("FAIL ", name, "\n      ", String((e && e.message) || e).split("\n")[0]); } };
 
 // ── emails / urls ────────────────────────────────────────────────────────────
-T("extracts an email", () => assert.deepStrictEqual(E.extract("ping priya@co.com now").email, ["priya@co.com"]));
+T("extracts an email", () => assert.deepStrictEqual(E.extract("ping dana@co.com now").email, ["dana@co.com"]));
 T("dedupes repeated emails case-insensitively", () => assert.strictEqual(E.extract("a@x.com A@X.com").email.length, 1));
 T("extracts an https URL", () => assert.ok(E.extract("see https://ex.com/p").url[0] === "https://ex.com/p"));
 T("strips trailing punctuation off a URL", () => assert.strictEqual(E.extract("(see https://ex.com/p).").url[0], "https://ex.com/p"));
 T("multiple distinct URLs are both kept", () => assert.strictEqual(E.extract("https://a.com and https://b.com").url.length, 2));
 
 // ── handles / hashtags ───────────────────────────────────────────────────────
-T("extracts an @handle with its @", () => assert.ok(E.extract("cc @madhav please").handle.includes("@madhav")));
+T("extracts an @handle with its @", () => assert.ok(E.extract("cc @alex please").handle.includes("@alex")));
 T("an email is not misread as a handle", () => { const r = E.extract("a@co.com"); assert.ok(!(r.handle || []).length); });
 T("extracts a #hashtag with its #", () => assert.ok(E.extract("ship it #launch2026").hashtag.includes("#launch2026")));
 

@@ -1,7 +1,7 @@
 // Meeting live-assist — the DURING-the-meeting companion. As the transcript
 // streams in (src/desktop/listen.js), it pulls out the salient names/terms and
 // looks them up in your life-log, surfacing a quiet cue: "you discussed Acme's
-// billing with Priya in November." lookup() is injected (lifeLog in Friday, the
+// billing with Dana in November." lookup() is injected (lifeLog in Friday, the
 // records recall in Friday), so the term-extraction + de-dup + loop logic is pure
 // and testable with no mic and no index.
 

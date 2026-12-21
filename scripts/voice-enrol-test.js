@@ -9,7 +9,7 @@ const path = require("path");
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "friday-enrol-"));
 process.env.FRIDAY_DATA_DIR = TMP;
 process.env.FRIDAY_VOICE_FILE = path.join(TMP, "voice", "owner.json");
-process.env.FRIDAY_ME_NAME = "Madhav";
+process.env.FRIDAY_ME_NAME = "Alex";
 const VP = require("../src/desktop/voiceprint");
 const appApi = require("../src/friday/appApi");
 
@@ -34,7 +34,7 @@ const quiet = { kind: "sapi", startContinuous() { throw new Error("not for enrol
   await t("teach: ~16 s of your voice → learned; only raw mic audio is asked for, call audio is off", async () => {
     const seen = {};
     const events = [];
-    const api = appApi.createAppApi({ cap: {}, emit: (e, d) => events.push([e, d]), listenImpl: { ...quiet, rawCapture: recorder([{ channel: "me", pcm: speak(V.madhav, 8, 1) }, { channel: "them", pcm: speak(V.priya, 8, 1) }, { channel: "me", pcm: speak(V.madhav, 8, 2) }], seen) } });
+    const api = appApi.createAppApi({ cap: {}, emit: (e, d) => events.push([e, d]), listenImpl: { ...quiet, rawCapture: recorder([{ channel: "me", pcm: speak(V.alex, 8, 1) }, { channel: "them", pcm: speak(V.dana, 8, 1) }, { channel: "me", pcm: speak(V.alex, 8, 2) }], seen) } });
     const r = await api.enrollVoice({ seconds: 0.05 });
     assert.ok(r.ok, r.error);
     assert.strictEqual(seen.opts.callAudio, false); assert.ok(typeof seen.opts.onPcm === "function"); assert.ok(seen.finished);
@@ -42,10 +42,10 @@ const quiet = { kind: "sapi", startContinuous() { throw new Error("not for enrol
     const states = events.filter(([e, d]) => e === "listen" && d.mode === "enrol").map(([, d]) => d.state);
     assert.strictEqual(states[0], "starting"); assert.strictEqual(states[states.length - 1], "stopped", states.join(","));
     assert.strictEqual(api.state().listening, null, "the mic is released");
-    // the call side (Priya) was ignored: her voice is not 'you'
+    // the call side (Dana) was ignored: her voice is not 'you'
     const me = VP.loadOwner();
-    assert.ok(VP.distance(VP.embed(VP.frames(speak(V.madhav, 4, 9))), me.print) < me.accept);
-    assert.ok(VP.distance(VP.embed(VP.frames(speak(V.priya, 4, 9))), me.print) > me.accept);
+    assert.ok(VP.distance(VP.embed(VP.frames(speak(V.alex, 4, 9))), me.print) < me.accept);
+    assert.ok(VP.distance(VP.embed(VP.frames(speak(V.dana, 4, 9))), me.print) > me.accept);
   });
 
   await t("status and forget, by command", async () => {
@@ -58,7 +58,7 @@ const quiet = { kind: "sapi", startContinuous() { throw new Error("not for enrol
   });
 
   await t("too little speech is refused plainly; nothing saved", async () => {
-    const api = appApi.createAppApi({ cap: {}, emit: () => {}, listenImpl: { ...quiet, rawCapture: recorder([{ channel: "me", pcm: speak(V.madhav, 4, 3) }]) } });
+    const api = appApi.createAppApi({ cap: {}, emit: () => {}, listenImpl: { ...quiet, rawCapture: recorder([{ channel: "me", pcm: speak(V.alex, 4, 3) }]) } });
     const out = await api.command("teach Friday my voice");
     assert.ok(/Couldn't learn your voice: only \d+ s of speech/.test(out.lines[0].text), out.lines[0].text);
     assert.strictEqual(api.voiceStatus().enrolled, false);

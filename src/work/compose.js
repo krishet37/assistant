@@ -48,7 +48,7 @@ const DRAFT_SCHEMA = {
 // compose({ kind, about, audience, tone, context, length, from, llm })
 //   kind     one of KINDS (default "email")
 //   about    what it's for — the core instruction (required)
-//   audience who it's addressed to ("the admissions office", "my manager Priya")
+//   audience who it's addressed to ("the admissions office", "my manager Dana")
 //   tone     one of TONES, or any free-text tone (default "professional")
 //   context  source material: the message being replied to, a job description…
 //   length   "short" | "medium" | "long" (default "medium")

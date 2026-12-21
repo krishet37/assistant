@@ -14,7 +14,7 @@ const type = (s) => CB.classify(s).type;
 // ── classify ─────────────────────────────────────────────────────────────────
 A("empty string → empty", () => assert.strictEqual(type("   "), "empty"));
 A("a URL → url/summarize", () => { const c = CB.classify("https://example.com/page"); assert.ok(c.type === "url" && c.action === "summarize" && c.canDo); });
-A("an email → email/draft", () => { const c = CB.classify("priya@co.com"); assert.ok(c.type === "email" && c.action === "draft"); });
+A("an email → email/draft", () => { const c = CB.classify("dana@co.com"); assert.ok(c.type === "email" && c.action === "draft"); });
 A("a phone number → phone/contact (can't act)", () => { const c = CB.classify("+1 415 555 1234"); assert.ok(c.type === "phone" && c.canDo === false); });
 A("a UPS tracking number → tracking", () => assert.strictEqual(type("1Z999AA10123456784"), "tracking"));
 A("a math expression → math/compute", () => { const c = CB.classify("2 + 3 * 4"); assert.ok(c.type === "math" && c.action === "compute"); });

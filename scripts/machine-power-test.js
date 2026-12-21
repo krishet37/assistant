@@ -16,7 +16,7 @@ process.env.FRIDAY_FILE_ROOTS = tmp;
 const mi = require("../src/work/machineIndex");
 
 (async () => {
-  fs.writeFileSync(path.join(tmp, "budget.md"), "The i2i foundation annual budget and quarterly report figures");
+  fs.writeFileSync(path.join(tmp, "budget.md"), "The Acme annual budget and quarterly report figures");
   fs.writeFileSync(path.join(tmp, "notes.txt"), "random meeting notes about the roadmap and timeline");
   fs.writeFileSync(path.join(tmp, "recipe.txt"), "tomato onion garlic pasta cooking steps");
 
@@ -25,7 +25,7 @@ const mi = require("../src/work/machineIndex");
     assert.ok(b.indexedFiles === 3, JSON.stringify(b));
     const r = mi.query("budget figures");
     assert.ok(r.hits.length >= 1 && /budget\.md$/.test(r.hits[0].path), JSON.stringify(r.hits));
-    assert.ok(/i2i foundation/.test(r.hits[0].snippet));
+    assert.ok(/Acme/.test(r.hits[0].snippet));
   });
 
   await t("index.query ranks by how many query tokens match", () => {

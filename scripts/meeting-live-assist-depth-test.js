@@ -10,7 +10,7 @@ const seq = [];
 const A = (name, fn) => seq.push([name, fn]);
 
 // ── extractTerms ─────────────────────────────────────────────────────────────
-A("extracts a capitalized name run", () => assert.deepStrictEqual(LA.extractTerms("We met Priya Sharma yesterday"), ["Priya Sharma"]));
+A("extracts a capitalized name run", () => assert.deepStrictEqual(LA.extractTerms("We met Dana Rivers yesterday"), ["Dana Rivers"]));
 A("extracts an org/product token", () => assert.ok(LA.extractTerms("discussed the Acme deal").includes("Acme")));
 A("skips sentence-start stopwords", () => assert.deepStrictEqual(LA.extractTerms("The Monday review was fine"), []));
 A("skips weekday/month words", () => { const t = LA.extractTerms("meeting Friday in December"); assert.ok(!t.includes("Friday") && !t.includes("December")); });

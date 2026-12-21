@@ -45,7 +45,7 @@ A("watchItWork handles a keyboard step with no element", async () => { let acted
 A("watchItWork rejects an empty plan", async () => { const r = await VA.watchItWork([], {}); assert.ok(!r.ok && /no steps/.test(r.error)); });
 
 // ── visibleActor.autoFill ────────────────────────────────────────────────────
-A("autoFill fills each field and reports counts", async () => { const typed = []; const r = await VA.autoFill([{ field: "Name", value: "Madhav" }], { perceive: async () => ({ elements: [{ name: "Name", x: 1, y: 1, w: 2, h: 2 }] }), move: async () => ({ ok: true }), focus: async () => ({ ok: true }), type: async (v) => { typed.push(v); return { ok: true }; }, sleep: fastSleep }); assert.ok(r.ok && r.filled === 1 && typed[0] === "Madhav"); });
+A("autoFill fills each field and reports counts", async () => { const typed = []; const r = await VA.autoFill([{ field: "Name", value: "Alex" }], { perceive: async () => ({ elements: [{ name: "Name", x: 1, y: 1, w: 2, h: 2 }] }), move: async () => ({ ok: true }), focus: async () => ({ ok: true }), type: async (v) => { typed.push(v); return { ok: true }; }, sleep: fastSleep }); assert.ok(r.ok && r.filled === 1 && typed[0] === "Alex"); });
 A("autoFill marks a missing field not-ok but continues", async () => { const r = await VA.autoFill([{ field: "Ghost", value: "x" }], { perceive: async () => ({ elements: [] }), type: async () => ({ ok: true }), sleep: fastSleep }); assert.ok(!r.ok && r.fields[0].ok === false); });
 
 (async () => { for (const [n, fn] of seq) { try { await fn(); pass++; } catch (e) { fail++; console.log("FAIL ", n, "\n      ", String((e && e.message) || e).split("\n")[0]); } } console.log(`\n${fail ? "" : "OK — "}${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0); })();

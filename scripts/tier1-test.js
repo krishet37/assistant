@@ -23,13 +23,13 @@ const mail = require("../src/work/mailCompanion");
 
 const NOW = () => new Date("2026-12-05T09:00:00Z");
 
-// Seed: a meeting (action for Sam due today, notify Marketing soon, undated for Priya)
+// Seed: a meeting (action for Sam due today, notify Marketing soon, undated for Dana)
 // and an overdue mail follow-up with Acme.
 records.saveMeeting(
   {
     title: "Beta launch sync",
     summary: "Shipping the beta; marketing to be told.",
-    actionItems: [{ what: "Run the deploy", owner: "Sam", due: "2026-12-05" }, { what: "Review notes", owner: "Priya" }],
+    actionItems: [{ what: "Run the deploy", owner: "Sam", due: "2026-12-05" }, { what: "Review notes", owner: "Dana" }],
     notifications: [{ who: "Marketing", what: "beta ships, prep announcement", when: "2026-12-08", channel: "email" }],
     followUps: [],
   },
@@ -44,7 +44,7 @@ records.addMailFollowUp({ subject: "Re: invoice", who: "Acme", what: "send the s
     assert.ok(d.overdue.some((f) => f.who === "Acme"), "Acme PO overdue");
     assert.ok(d.today.some((f) => f.who === "Sam"), "Sam deploy today");
     assert.ok(d.soon.length >= 1, "Marketing notify soon");
-    assert.ok(d.undated.some((f) => f.who === "Priya"));
+    assert.ok(d.undated.some((f) => f.who === "Dana"));
     assert.strictEqual(d.total, d.overdue.length + d.today.length + d.soon.length + d.later.length + d.undated.length);
   });
   await t("digest.render + nudges surface the overdue first", () => {

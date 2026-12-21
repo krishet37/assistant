@@ -39,21 +39,21 @@ T("an action after the NEXT meeting is attributed to that one, not the first", (
 T("fewer than minCount meetings overall → nothing", () => assert.deepStrictEqual(det([meeting(1), cmd(1, "dashboard")]), []));
 
 // ── detect: mail recap signature ─────────────────────────────────────────────
-const priya = [{ name: "Priya", email: "priya@co.com" }];
-const recapEv = [1, 2, 3].flatMap((d) => [meeting(d, "Weekly review", priya), mail(d, "Meeting recap", [{ name: "Priya", email: "priya@co.com", type: 1 }])]);
+const dana = [{ name: "Dana", email: "dana@co.com" }];
+const recapEv = [1, 2, 3].flatMap((d) => [meeting(d, "Weekly review", dana), mail(d, "Meeting recap", [{ name: "Dana", email: "dana@co.com", type: 1 }])]);
 T("recap mail to an attendee → 'mail:recap' habit", () => { const h = sigOf(recapEv, "mail:recap"); assert.ok(h && /recap to the attendees/.test(h.label)); });
-T("a recap-subject mail to a NON-attendee is not a recap habit", () => { const ev = [1, 2, 3].flatMap((d) => [meeting(d, "Weekly review", priya), mail(d, "Meeting recap", [{ name: "Vendor", email: "vendor@x.com", type: 1 }])]); assert.ok(!sigOf(ev, "mail:recap")); });
-T("a per-recipient 'mail:to:' signature is tracked", () => { assert.ok(sigOf(recapEv, "mail:to:priya@co.com")); });
-T("the recipient's name is used in the label when known", () => { const h = sigOf(recapEv, "mail:to:priya@co.com"); assert.ok(/Priya/.test(h.label)); });
+T("a recap-subject mail to a NON-attendee is not a recap habit", () => { const ev = [1, 2, 3].flatMap((d) => [meeting(d, "Weekly review", dana), mail(d, "Meeting recap", [{ name: "Vendor", email: "vendor@x.com", type: 1 }])]); assert.ok(!sigOf(ev, "mail:recap")); });
+T("a per-recipient 'mail:to:' signature is tracked", () => { assert.ok(sigOf(recapEv, "mail:to:dana@co.com")); });
+T("the recipient's name is used in the label when known", () => { const h = sigOf(recapEv, "mail:to:dana@co.com"); assert.ok(/Dana/.test(h.label)); });
 
 // ── detect: title-specific habits ────────────────────────────────────────────
-T("an action only after 'Walmart' meetings → a keyword habit, not a general one", () => {
+T("an action only after 'Acme' meetings → a keyword habit, not a general one", () => {
   const ev = [];
-  for (let d = 1; d <= 3; d++) { ev.push(meeting(d, "Walmart sync")); ev.push(file(d, "/x/tracker.xlsx")); }
+  for (let d = 1; d <= 3; d++) { ev.push(meeting(d, "Acme sync")); ev.push(file(d, "/x/tracker.xlsx")); }
   for (let d = 4; d <= 6; d++) ev.push(meeting(d, "Design review"));
   const hits = det(ev);
-  const kw = hits.find((h) => h.keyword === "walmart" && h.sig === "file:/x/tracker.xlsx");
-  assert.ok(kw, "a walmart-keyword file habit");
+  const kw = hits.find((h) => h.keyword === "acme" && h.sig === "file:/x/tracker.xlsx");
+  assert.ok(kw, "a acme-keyword file habit");
   assert.ok(!hits.some((h) => h.keyword === null && h.sig === "file:/x/tracker.xlsx"), "not also a general habit");
 });
 T("a file-edit habit is labelled 'update <file>'", () => { const ev = [1, 2, 3].flatMap((d) => [meeting(d), file(d, "/x/tracker.xlsx")]); assert.strictEqual(sigOf(ev, "file:/x/tracker.xlsx").label, "update tracker.xlsx"); });
@@ -78,14 +78,14 @@ T("an approved general habit has no keyword gate", () => assert.ok(H.forMeeting(
 T("a declined habit stays declined across refreshes and never pends again", () => { seed(dash4); H.refresh(); const h = H.pending().find((x) => x.sig === "cmd:dashboard"); H.decide(h.id, false); H.refresh(); assert.ok(!H.pending().some((x) => x.sig === "cmd:dashboard")); assert.strictEqual(H.loadHabits().find((x) => x.sig === "cmd:dashboard").status, "declined"); });
 T("forget == decline", () => { seed([1, 2, 3].flatMap((d) => [meeting(d), file(d, "/x/a.txt")])); H.refresh(); const h = H.pending().find((x) => x.sig === "file:/x/a.txt"); const r = H.forget(h.id); assert.strictEqual(r.habit.status, "declined"); });
 T("a keyword habit only applies to matching meeting titles", () => {
-  seed([...[1, 2, 3].flatMap((d) => [meeting(d, "Walmart sync"), file(d, "/x/tracker.xlsx")]), ...[4, 5, 6].map((d) => meeting(d, "Design review"))]);
+  seed([...[1, 2, 3].flatMap((d) => [meeting(d, "Acme sync"), file(d, "/x/tracker.xlsx")]), ...[4, 5, 6].map((d) => meeting(d, "Design review"))]);
   H.refresh();
-  const h = H.loadHabits().find((x) => x.keyword === "walmart");
+  const h = H.loadHabits().find((x) => x.keyword === "acme");
   H.decide(h.id, true);
-  assert.ok(H.forMeeting("Walmart sync").some((x) => x.id === h.id));
+  assert.ok(H.forMeeting("Acme sync").some((x) => x.id === h.id));
   assert.ok(!H.forMeeting("Design review").some((x) => x.id === h.id));
 });
-T("describe() reads as a sentence", () => assert.ok(/after .*meetings you usually /.test(H.describe({ keyword: "walmart", label: "update tracker.xlsx", count: 3, of: 3 }))));
+T("describe() reads as a sentence", () => assert.ok(/after .*meetings you usually /.test(H.describe({ keyword: "acme", label: "update tracker.xlsx", count: 3, of: 3 }))));
 
 try { fs.rmSync(TMP, { recursive: true, force: true }); } catch {}
 console.log(`\n${fail ? "" : "OK — "}${pass} passed, ${fail} failed`);

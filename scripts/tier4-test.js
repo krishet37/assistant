@@ -21,7 +21,7 @@ const records = require("../src/work/records");
 const ANALYSIS = {
   title: "Launch sync",
   summary: "ship beta",
-  actionItems: [{ what: "Run deploy", owner: "Sam", due: "2026-12-05" }, { what: "Write notes", owner: "Sam" }, { what: "Review", owner: "Priya" }],
+  actionItems: [{ what: "Run deploy", owner: "Sam", due: "2026-12-05" }, { what: "Write notes", owner: "Sam" }, { what: "Review", owner: "Dana" }],
   notifications: [{ who: "Marketing", what: "beta ships", when: "2026-12-04", channel: "email" }],
   followUps: [],
 };

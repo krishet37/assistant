@@ -26,9 +26,9 @@ A("today is threaded into the system prompt", async () => { const { llm, cap } =
 
 // ── file: only actionable items are filed ────────────────────────────────────
 const mkStore = () => { const filed = []; return { filed, addFollowUp: (f) => { filed.push(f); return { followUp: { id: "id" + filed.length } }; } }; };
-A("file files tasks and follow-ups", () => { const s = mkStore(); const r = QC.file({ items: [{ kind: "task", text: "a" }, { kind: "follow-up", text: "b", who: "Rahul" }] }, { addFollowUp: s.addFollowUp }); assert.strictEqual(r.filed, 2); assert.strictEqual(s.filed.length, 2); });
+A("file files tasks and follow-ups", () => { const s = mkStore(); const r = QC.file({ items: [{ kind: "task", text: "a" }, { kind: "follow-up", text: "b", who: "Morgan" }] }, { addFollowUp: s.addFollowUp }); assert.strictEqual(r.filed, 2); assert.strictEqual(s.filed.length, 2); });
 A("file does NOT file notes or ideas, but counts them kept", () => { const s = mkStore(); const r = QC.file({ items: [{ kind: "note", text: "n" }, { kind: "idea", text: "i" }, { kind: "task", text: "t" }] }, { addFollowUp: s.addFollowUp }); assert.strictEqual(r.filed, 1); assert.strictEqual(r.kept, 2); });
-A("file passes who/due/text through to the record", () => { const s = mkStore(); QC.file({ items: [{ kind: "follow-up", text: "call", who: "Priya", due: "2026-12-20" }] }, { addFollowUp: s.addFollowUp }); assert.deepStrictEqual([s.filed[0].who, s.filed[0].what, s.filed[0].due], ["Priya", "call", "2026-12-20"]); });
+A("file passes who/due/text through to the record", () => { const s = mkStore(); QC.file({ items: [{ kind: "follow-up", text: "call", who: "Dana", due: "2026-12-20" }] }, { addFollowUp: s.addFollowUp }); assert.deepStrictEqual([s.filed[0].who, s.filed[0].what, s.filed[0].due], ["Dana", "call", "2026-12-20"]); });
 A("file without addFollowUp errors", () => assert.ok(/addFollowUp/.test(QC.file({ items: [] }, {}).error)));
 
 // ── fromVoice ────────────────────────────────────────────────────────────────

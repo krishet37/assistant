@@ -19,7 +19,7 @@ const { parseDue } = require("./dates");
 
 const DIRECTIONS = ["mine", "theirs", "others", "unassigned"];
 
-// An item names its own workspace by keyword ("...for Walmart Vriddhi"); else it
+// An item names its own workspace by keyword ("...for Acme Program"); else it
 // belongs where its meeting is. Mixed meetings stay correctly split.
 function itemWs(text, fallbackWs) {
   const ws = require("../friday/workspaces");
@@ -114,8 +114,8 @@ function saveMeeting(analysis, { source = "", date = todayIso(), transcriptPath 
 }
 
 // Add one follow-up by hand or from a mail, in either direction:
-//   addFollowUp({ direction:"mine",   who:"Priya", what:"send the deck", due:"Friday" })   you owe Priya
-//   addFollowUp({ direction:"theirs", who:"Rahul", what:"the invoice",   due:"12 Dec" })   Rahul owes you
+//   addFollowUp({ direction:"mine",   who:"Dana", what:"send the deck", due:"Friday" })   you owe Dana
+//   addFollowUp({ direction:"theirs", who:"Morgan", what:"the invoice",   due:"12 Dec" })   Morgan owes you
 function addFollowUp({ direction = "mine", subject = "", who = null, what, due = null, channel = null, from = null, source = "manual", ref = null, workspace = null } = {}) {
   if (!what || !String(what).trim()) return { error: "a 'what' (the thing to follow up on) is required" };
   if (!DIRECTIONS.includes(direction)) direction = "mine";
@@ -371,7 +371,7 @@ function renameRecord(recId, title) {
   });
 }
 
-// "Speaker B is Priya": rename a person in the follow-ups of one meeting (or all).
+// "Speaker B is Dana": rename a person in the follow-ups of one meeting (or all).
 // Whole-name matches only ("Speaker B" never touches "Speaker BB"); renaming to YOU
 // turns their items into yours and items owed to them into ones owed to you.
 const UNNAMED = /^(speaker|caller)\s+[a-z]{1,2}$/i;

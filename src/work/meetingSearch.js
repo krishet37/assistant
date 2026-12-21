@@ -1,4 +1,4 @@
-// "What did Priya say about pricing?" — search what people actually SAID across
+// "What did Dana say about pricing?" — search what people actually SAID across
 // saved meeting transcripts, by speaker and topic. Local, no model.
 //   parseQuery(text, { meName })  → { speaker, topic } (null if it isn't a search)
 //   search({ speaker, topic }, { root, meName, limit })

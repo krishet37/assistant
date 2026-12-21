@@ -8,7 +8,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 process.env.FRIDAY_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "friday-trk-"));
-process.env.FRIDAY_ME_NAME = "Madhav";
+process.env.FRIDAY_ME_NAME = "Alex";
 const TI = require("../src/work/trackerImport");
 const TODAY = "2026-12-17";
 const items = (rows) => TI.toItems(rows.map((r) => ({ team: "MOB", theme: "", assigned: "", timeline: "", remarks: "", status: "", ...r })), { today: TODAY });
@@ -27,25 +27,25 @@ T("what but neither owner nor timeline → no header", () => assert.strictEqual(
 T("owner+timeline but no what/theme → no header", () => assert.strictEqual(TI.findHeader([["Owner", "Timeline", "Status"]]), null));
 
 // ── toItems: direction ───────────────────────────────────────────────────────
-T("my own item → direction mine, owner 'me'", () => { const i = one({ owner: "Madhav", what: "Finalize the budget" }); assert.strictEqual(i.direction, "mine"); assert.strictEqual(i.owner, "me"); });
-T("someone else's plain item → theirs", () => assert.strictEqual(one({ owner: "Rahul", what: "Review the code" }).direction, "theirs"));
-T("someone else owes it to a third party → others", () => assert.strictEqual(one({ owner: "Rahul", what: "Share the deck with Deepa" }).direction, "others"));
+T("my own item → direction mine, owner 'me'", () => { const i = one({ owner: "Alex", what: "Finalize the budget" }); assert.strictEqual(i.direction, "mine"); assert.strictEqual(i.owner, "me"); });
+T("someone else's plain item → theirs", () => assert.strictEqual(one({ owner: "Morgan", what: "Review the code" }).direction, "theirs"));
+T("someone else owes it to a third party → others", () => assert.strictEqual(one({ owner: "Morgan", what: "Share the deck with Casey" }).direction, "others"));
 T("no owner → unassigned", () => assert.strictEqual(one({ owner: "", what: "Book the venue" }).direction, "unassigned"));
-T("co-owned with me → mine, with the others listed", () => { const i = one({ owner: "Madhav & Rahul", what: "Ship the build" }); assert.strictEqual(i.direction, "mine"); assert.strictEqual(i.with, "Rahul"); });
+T("co-owned with me → mine, with the others listed", () => { const i = one({ owner: "Alex & Morgan", what: "Ship the build" }); assert.strictEqual(i.direction, "mine"); assert.strictEqual(i.with, "Morgan"); });
 
 // ── toItems: done / due / combine ────────────────────────────────────────────
-T("status 'Completed' → done", () => assert.strictEqual(one({ owner: "Rahul", what: "x", status: "Completed" }).done, true));
-T("timeline 'Done' → done", () => assert.strictEqual(one({ owner: "Rahul", what: "x", timeline: "Done" }).done, true));
-T("an open item is not done", () => assert.strictEqual(one({ owner: "Rahul", what: "x", status: "In progress" }).done, false));
-T("timeline parsed to an ISO due date", () => assert.strictEqual(one({ owner: "Rahul", what: "x", timeline: "20-Dec-26" }).due, "2026-12-20"));
-T("immediate timeline → due today", () => assert.strictEqual(one({ owner: "Rahul", what: "x", timeline: "Immediate" }).due, TODAY));
-T("theme is prefixed into 'what' when distinct", () => assert.strictEqual(one({ theme: "Mobile", owner: "Rahul", what: "Ship the app" }).what, "Mobile: Ship the app"));
-T("theme NOT duplicated when already inside 'what'", () => assert.strictEqual(one({ theme: "Budget", owner: "Rahul", what: "Finalize the budget plan" }).what, "Finalize the budget plan"));
-T("note combines status + remarks", () => { const i = one({ owner: "Rahul", what: "x", status: "WIP", remarks: "waiting on vendor" }); assert.ok(/WIP/.test(i.note) && /Next: waiting on vendor/.test(i.note)); });
-T("key is team|theme|what, lower-cased", () => assert.strictEqual(one({ theme: "Mobile", owner: "Rahul", what: "Ship" }).key, "mob|mobile|ship"));
+T("status 'Completed' → done", () => assert.strictEqual(one({ owner: "Morgan", what: "x", status: "Completed" }).done, true));
+T("timeline 'Done' → done", () => assert.strictEqual(one({ owner: "Morgan", what: "x", timeline: "Done" }).done, true));
+T("an open item is not done", () => assert.strictEqual(one({ owner: "Morgan", what: "x", status: "In progress" }).done, false));
+T("timeline parsed to an ISO due date", () => assert.strictEqual(one({ owner: "Morgan", what: "x", timeline: "20-Dec-26" }).due, "2026-12-20"));
+T("immediate timeline → due today", () => assert.strictEqual(one({ owner: "Morgan", what: "x", timeline: "Immediate" }).due, TODAY));
+T("theme is prefixed into 'what' when distinct", () => assert.strictEqual(one({ theme: "Mobile", owner: "Morgan", what: "Ship the app" }).what, "Mobile: Ship the app"));
+T("theme NOT duplicated when already inside 'what'", () => assert.strictEqual(one({ theme: "Budget", owner: "Morgan", what: "Finalize the budget plan" }).what, "Finalize the budget plan"));
+T("note combines status + remarks", () => { const i = one({ owner: "Morgan", what: "x", status: "WIP", remarks: "waiting on vendor" }); assert.ok(/WIP/.test(i.note) && /Next: waiting on vendor/.test(i.note)); });
+T("key is team|theme|what, lower-cased", () => assert.strictEqual(one({ theme: "Mobile", owner: "Morgan", what: "Ship" }).key, "mob|mobile|ship"));
 
 // ── carry-down behaviour via toItems over multiple rows ──────────────────────
-T("every row keeps its own team", () => { const is = items([{ owner: "Madhav", what: "a" }, { owner: "Rahul", what: "b" }]); assert.ok(is.every((x) => x.team === "MOB")); });
+T("every row keeps its own team", () => { const is = items([{ owner: "Alex", what: "a" }, { owner: "Morgan", what: "b" }]); assert.ok(is.every((x) => x.team === "MOB")); });
 
 console.log(`\n${fail ? "" : "OK — "}${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

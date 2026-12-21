@@ -17,14 +17,14 @@ let pass = 0, fail = 0;
 const seq = [];
 const A = (name, fn) => seq.push([name, fn]);
 
-w("doc1.txt", "Call me at 98765 43210 or priya@co.com");
+w("doc1.txt", "Call me at 98765 43210 or dana@co.com");
 w("doc2.md", "My card is 4111 1111 1111 1111 and email sam@x.org");
 w("notes.txt", "the quick brown fox; the lazy dog; the end");
 w("sub/more.txt", "the cat; the hat");
 
 // ── redactFolder ─────────────────────────────────────────────────────────────
 A("redactFolder scrubs each document into a new copy (injected writer)", () => { const writes = []; const r = BF.redactFolder(root, { apply: (p, t) => writes.push({ p, t }) }); assert.ok(r.processed >= 2 && writes.length === r.processed); });
-A("redacted output masks the PII", () => { const writes = []; BF.redactFolder(root, { apply: (p, t) => writes.push({ p, t }) }); const email = writes.find((x) => /doc1/.test(x.p)); assert.ok(!/priya@co\.com/.test(email.t)); });
+A("redacted output masks the PII", () => { const writes = []; BF.redactFolder(root, { apply: (p, t) => writes.push({ p, t }) }); const email = writes.find((x) => /doc1/.test(x.p)); assert.ok(!/dana@co\.com/.test(email.t)); });
 A("redactFolder counts total findings", () => { const r = BF.redactFolder(root, { apply: () => {} }); assert.ok(r.totalFindings >= 3); });
 A("redactFolder output names end in .redacted.txt", () => { const writes = []; BF.redactFolder(root, { apply: (p) => writes.push(p) }); assert.ok(writes.every((p) => /\.redacted\.txt$/.test(p))); });
 A("redactFolder honours an ext filter", () => { const r = BF.redactFolder(root, { exts: ["md"], apply: () => {} }); assert.ok(r.byFile.every((f) => /\.md$/.test(f.file))); });

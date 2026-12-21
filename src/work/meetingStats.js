@@ -1,5 +1,5 @@
 // After a meeting, from the labelled transcript alone (no model):
-//   parseLines(text)              "Priya: …" lines → [{ speaker, text }]
+//   parseLines(text)              "Dana: …" lines → [{ speaker, text }]
 //   stats(lines, { meName })      who spoke how much: words, share, turns, questions
 //   unanswered(lines, { meName }) questions put to YOU that you never answered
 //                                 (no reply from you in the next two turns)
@@ -43,7 +43,7 @@ const keys = (t) => new Set((String(t).toLowerCase().match(/[\p{L}\p{N}]{4,}/gu)
 function unanswered(lines = [], { meName = "Me", window = 2, later = 8 } = {}) {
   const isMe = SELF(meName); const first = String(meName || "").split(/\s+/)[0];
   const nameRe = first && first.length > 1 ? new RegExp(`\\b${first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i") : null;
-  // other people in the room, for "Rahul, can you…?" (addressed to them, not me)
+  // other people in the room, for "Morgan, can you…?" (addressed to them, not me)
   const others = [...new Set(lines.map((l) => l.speaker).filter((s) => s && !isMe(s)))]
     .map((s) => String(s).split(/\s+/)[0]).filter((f) => f.length > 1 && !/^(speaker|caller)$/i.test(f));
   const out = [];
@@ -53,7 +53,7 @@ function unanswered(lines = [], { meName = "Me", window = 2, later = 8 } = {}) {
     const mineNamed = nameRe && nameRe.test(l.text);
     const toMe = /\byou\b|\baap\b|\btum\b/i.test(l.text) || mineNamed;
     if (!toMe) continue;
-    // a question that names a DIFFERENT attendee ("Rahul, can you…") is theirs,
+    // a question that names a DIFFERENT attendee ("Morgan, can you…") is theirs,
     // even though it contains "you" — unless my name is used too.
     const toOther = others.some((f) => f !== first && new RegExp(`\\b${f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(l.text));
     if (toOther && !mineNamed) continue;

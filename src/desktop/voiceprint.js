@@ -10,8 +10,8 @@
 //   • YOUR voice: "teach Friday my voice" (about 20 s of you talking) is stored
 //     locally (data/voice/owner.json); only audio that matches it is labelled you
 //   • everyone else is grouped as Speaker A, B, C… across the whole meeting; a
-//     self-introduction names THAT speaker only ("I'm Priya" → Speaker B = Priya),
-//     and you can rename afterwards ("Speaker B is Rahul")
+//     self-introduction names THAT speaker only ("I'm Dana" → Speaker B = Dana),
+//     and you can rename afterwards ("Speaker B is Morgan")
 //   • without an enrolled voice Friday says so and does NOT call anyone "me"
 // Other people's voices are never saved: their voiceprints live only for one meeting.
 
@@ -166,9 +166,9 @@ function forgetOwner(file = ownerFile()) { try { fs.unlinkSync(file); return tru
 // ---------- the meeting's speakers ----------
 // One diarizer per meeting. assign(print) → { key, label, isMe }
 //   key   stable id ("me", "s1", "s2", …) — labels can change, keys don't
-//   label "Madhav" / "Speaker A" / "Priya"
+//   label "Alex" / "Speaker A" / "Dana"
 // Splitting one person into two is a cheap mistake (you can say "Speaker C is also
-// Priya"); merging two people is an expensive one (their commitments get mixed up).
+// Dana"); merging two people is an expensive one (their commitments get mixed up).
 // So joining is strict, and "you" must be clearly closer to YOUR voice than to anyone else.
 function createDiarizer({ owner = undefined, meName = "Me", join = 1.0, known = [], prefix = "Speaker", maxSpeakers = 12 } = {}) {
   const me = owner === undefined ? loadOwner() : owner;
@@ -181,7 +181,7 @@ function createDiarizer({ owner = undefined, meName = "Me", join = 1.0, known = 
     if (me) { const dm = distance(print, me.print); if (dm <= me.accept && (!best || dm < best.d - 0.15)) return { key: "me", label: meName, isMe: true }; }
     // a noisy room can spawn many tiny "speakers": past the cap, the nearest voice takes it
     if (best && (best.d <= join || speakers.length >= maxSpeakers)) { best.s.print = merge(best.s.print, print); best.s.turns++; return { key: best.s.key, label: best.s.label, isMe: false }; }
-    // a voice you saved earlier ("remember Priya's voice")
+    // a voice you saved earlier ("remember Dana's voice")
     const k = known.map((x) => ({ x, d: distance(print, x.print) })).sort((a, b) => a.d - b.d)[0];
     const s = { key: `s${++next}`, label: k && k.d <= join ? k.x.name : `${prefix} ${letter(speakers.length)}`, named: !!(k && k.d <= join), print, turns: 1 };
     speakers.push(s);

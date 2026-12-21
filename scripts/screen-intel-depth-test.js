@@ -13,7 +13,7 @@ const perceived = {
   elements: [
     { type: "Button", name: "Save" },
     { type: "MenuItem", name: "File" },
-    { type: "Edit", name: "Email", value: "priya@co.com" },
+    { type: "Edit", name: "Email", value: "dana@co.com" },
     { type: "CheckBox", name: "Paid", value: "On" },
     { type: "Text", name: "1200" },
     { type: "Text", name: "Total due by 2026-12-31" },
@@ -23,7 +23,7 @@ const perceived = {
 // ── read ─────────────────────────────────────────────────────────────────────
 T("read counts controls", () => assert.strictEqual(SIn.read(perceived).controls, 6));
 T("read collects buttons/menu items", () => { const r = SIn.read(perceived); assert.ok(r.buttons.includes("Save") && r.buttons.includes("File")); });
-T("read collects fields with their values", () => { const r = SIn.read(perceived); const email = r.fields.find((f) => f.name === "Email"); assert.ok(email && email.value === "priya@co.com"); });
+T("read collects fields with their values", () => { const r = SIn.read(perceived); const email = r.fields.find((f) => f.name === "Email"); assert.ok(email && email.value === "dana@co.com"); });
 T("read includes a toggle's state as a field value", () => { const r = SIn.read(perceived); const paid = r.fields.find((f) => f.name === "Paid"); assert.strictEqual(paid.value, "On"); });
 T("read extracts entities from names AND values (email picked up)", () => { const r = SIn.read(perceived); assert.ok(r.entities.total >= 1); });
 T("read lists on-screen numbers", () => { const r = SIn.read(perceived); assert.ok(r.numbers.includes(1200)); });

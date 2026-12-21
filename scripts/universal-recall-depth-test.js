@@ -10,13 +10,13 @@ const path = require("path");
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fri-ur-"));
 process.env.FRIDAY_RECORDS_FILE = path.join(dir, "records.json");
-process.env.FRIDAY_ME_NAME = "Madhav";
+process.env.FRIDAY_ME_NAME = "Alex";
 const UR = require("../src/work/universalRecall");
 const records = require("../src/work/records");
 
 // seed: a meeting whose title matches "Acme", and an open follow-up about "Acme"
 records.saveMeeting({ title: "Acme pricing review", summary: "we discussed the Acme pricing", actionItems: [] }, { title: "Acme pricing review", date: "2026-06-10" });
-records.addFollowUp({ what: "send the Acme contract", who: "Priya", direction: "mine" });
+records.addFollowUp({ what: "send the Acme contract", who: "Dana", direction: "mine" });
 
 const fileHit = (q) => (/acme/i.test(q) ? [{ name: "acme-notes.md", path: "/docs/acme-notes.md", snippet: "pricing table for Acme" }] : []);
 let pass = 0, fail = 0;

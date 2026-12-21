@@ -8,7 +8,7 @@ const os = require("os");
 const path = require("path");
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "friday-diar-"));
 process.env.FRIDAY_DATA_DIR = TMP;
-process.env.FRIDAY_ME_NAME = "Madhav";
+process.env.FRIDAY_ME_NAME = "Alex";
 delete process.env.FRIDAY_DIARIZE;
 const appApi = require("../src/friday/appApi");
 

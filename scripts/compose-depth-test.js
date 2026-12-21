@@ -30,7 +30,7 @@ A("a free-text tone is accepted (and truncated)", async () => { const r = await 
 
 // ── length / sign-off (asserted in the system prompt) ────────────────────────
 A("length:short asks for a short draft", async () => { const llm = spy(); await CMP.compose({ about: "x", length: "short", llm }); assert.ok(/Keep it short/.test(llm.calls[0].system)); });
-A("a from-name becomes an explicit sign-off", async () => { const llm = spy(); await CMP.compose({ about: "x", from: "Madhav", llm }); assert.ok(/Sign off as "Madhav"/.test(llm.calls[0].system)); });
+A("a from-name becomes an explicit sign-off", async () => { const llm = spy(); await CMP.compose({ about: "x", from: "Alex", llm }); assert.ok(/Sign off as "Alex"/.test(llm.calls[0].system)); });
 A("no from-name → a placeholder sign-off, never an invented name", async () => { const llm = spy(); await CMP.compose({ about: "x", llm }); assert.ok(/\[Your name\]/.test(llm.calls[0].system)); });
 A("the system prompt forbids inventing facts", async () => { const llm = spy(); await CMP.compose({ about: "x", llm }); assert.ok(/never invent facts/.test(llm.calls[0].system)); });
 

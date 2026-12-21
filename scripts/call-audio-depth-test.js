@@ -31,10 +31,10 @@ T("size reports pending count", () => { const m = CA.createMerger({ commit: () =
 T("an empty-text line is ignored", () => { let out = 0; const m = CA.createMerger({ commit: () => out++, now: () => 0 }); m.add({ channel: "them", text: "", start: 0 }); assert.strictEqual(out, 0); });
 
 // ── selfIntro (name detection) ───────────────────────────────────────────────
-T("'I am Madhav' -> Madhav", () => assert.strictEqual(CA.selfIntro("Hi, I am Madhav from the team"), "Madhav"));
-T("'this is Rahul' -> Rahul", () => assert.strictEqual(CA.selfIntro("Hello, this is Rahul speaking"), "Rahul"));
-T("'my name is Priya' -> Priya", () => assert.strictEqual(CA.selfIntro("my name is Priya"), "Priya"));
-T("Hindi 'mera naam Anita hai' -> Anita", () => assert.strictEqual(CA.selfIntro("mera naam Anita hai"), "Anita"));
+T("'I am Alex' -> Alex", () => assert.strictEqual(CA.selfIntro("Hi, I am Alex from the team"), "Alex"));
+T("'this is Morgan' -> Morgan", () => assert.strictEqual(CA.selfIntro("Hello, this is Morgan speaking"), "Morgan"));
+T("'my name is Dana' -> Dana", () => assert.strictEqual(CA.selfIntro("my name is Dana"), "Dana"));
+T("Hindi 'mera naam Quinn hai' -> Quinn", () => assert.strictEqual(CA.selfIntro("mera naam Quinn hai"), "Quinn"));
 T("a non-name filler word is not taken as a name", () => assert.strictEqual(CA.selfIntro("I am going home now"), null));
 T("no introduction -> null", () => assert.strictEqual(CA.selfIntro("the meeting starts at noon"), null));
 

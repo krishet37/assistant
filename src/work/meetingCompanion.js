@@ -134,9 +134,9 @@ function systemPrompt(today, lang) {
     "Speaker labels come from telling voices apart: \"Speaker A\", \"Speaker B\" (in the room) and \"Caller A\" (on the call) are DIFFERENT people whose names " +
     "aren't known yet — never merge two labels, never treat an unnamed label as the user, and when the owner of an item is an unnamed label, use that label exactly " +
     "(e.g. owner \"Speaker B\") so it can be renamed later. Only lines labelled with the user's own name are the user. If a speaker introduces themselves " +
-    "(\"myself Madhav\", \"I am Madhav\", \"main Madhav hoon\"), that IS their name — use it everywhere (summary, owners) instead of the label. \"I\"/\"main\" means the person speaking. " +
-    "Capture BOTH directions of an exchange as separate action items: \"I will give X to Manish and get Y from him\" -> " +
-    "{what: give X, owner: the speaker, owedTo: Manish} AND {what: Y, owner: Manish, owedTo: the speaker}. " +
+    "(\"myself Alex\", \"I am Alex\", \"main Alex hoon\"), that IS their name — use it everywhere (summary, owners) instead of the label. \"I\"/\"main\" means the person speaking. " +
+    "Capture BOTH directions of an exchange as separate action items: \"I will give X to Taylor and get Y from him\" -> " +
+    "{what: give X, owner: the speaker, owedTo: Taylor} AND {what: Y, owner: Taylor, owedTo: the speaker}. " +
     profile.describeForPrompt() + " " + language.UNDERSTAND + " " +
     `Today's date is ${today}. Resolve relative dates ("Friday", "Thursday the 4th", "next week", "EOD", "kal", "parso") to ` +
     "absolute dates in the correct year. Every 'due' and 'when' field must be a BARE ISO 8601 date " +

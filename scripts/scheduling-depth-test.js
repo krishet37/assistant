@@ -41,7 +41,7 @@ T("findSlot returns null when nothing fits", () => { const now = () => D(`${day}
 
 // ── dayPlan ──────────────────────────────────────────────────────────────────
 T("dayPlan lists the day's meetings time-ordered", () => { const p = S.dayPlan(meetings, { date: D(`${day}T12:00:00`) }); const mt = p.filter((x) => x.kind === "meeting"); assert.strictEqual(mt.length, 2); assert.ok(mt[0].time < mt[1].time); });
-T("dayPlan folds in follow-ups due that day", () => { const p = S.dayPlan(meetings, { date: D(`${day}T12:00:00`), followUps: [{ what: "call vendor", due: day, who: "Rahul" }] }); assert.ok(p.some((x) => x.kind === "follow-up" && /vendor/.test(x.title))); });
+T("dayPlan folds in follow-ups due that day", () => { const p = S.dayPlan(meetings, { date: D(`${day}T12:00:00`), followUps: [{ what: "call vendor", due: day, who: "Morgan" }] }); assert.ok(p.some((x) => x.kind === "follow-up" && /vendor/.test(x.title))); });
 T("a follow-up due another day is not included", () => { const p = S.dayPlan(meetings, { date: D(`${day}T12:00:00`), followUps: [{ what: "x", due: "2026-06-20" }] }); assert.ok(!p.some((x) => x.kind === "follow-up")); });
 
 // ── render ───────────────────────────────────────────────────────────────────

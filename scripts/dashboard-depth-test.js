@@ -15,13 +15,13 @@ let pass = 0, fail = 0;
 const T = (name, fn) => { try { fn(); pass++; } catch (e) { fail++; console.log("FAIL ", name, "\n      ", String((e && e.message) || e).split("\n")[0]); } };
 
 const inMail = (o) => ({ id: o.id, conv: o.id, dir: "in", subject: o.subject, from: o.from, fromName: o.from, to: o.to, toRaw: o.toRaw, ccRaw: o.ccRaw, at: "2026-12-17T08:00:00Z", unread: true, body: o.body });
-const cacheOf = (inbox) => ({ me: "madhav@co.com", inbox, sent: [], calendar: [], syncedAt: NOW.toISOString() });
-const me = { name: "Madhav", emails: ["madhav@co.com"] };
+const cacheOf = (inbox) => ({ me: "alex@co.com", inbox, sent: [], calendar: [], syncedAt: NOW.toISOString() });
+const me = { name: "Alex", emails: ["alex@co.com"] };
 
 // ── build(): KPIs from local data ────────────────────────────────────────────
 T("no Outlook cache → mail KPIs are null, owe counts are 0", () => { const m = DASH.build({ now: NOW, cache: null }); assert.strictEqual(m.kpi.toAnswer, null); assert.strictEqual(m.kpi.iOwe, 0); assert.strictEqual(m.mail, null); });
-T("a direct ask to you counts toward 'Mails to answer'", () => { const m = DASH.build({ now: NOW, cache: cacheOf([inMail({ id: "a", subject: "Report", from: "boss@co.com", to: [{ email: "madhav@co.com", type: 1 }], body: "Can you send the report?" })]), me }); assert.ok(m.kpi.toAnswer >= 1); });
-T("a cc'd mail does NOT count toward 'Mails to answer' (cc rule holds on the dashboard)", () => { const m = DASH.build({ now: NOW, cache: cacheOf([inMail({ id: "c", subject: "Report", from: "boss@co.com", to: [{ email: "r@co.com", type: 1 }, { email: "madhav@co.com", type: 2 }], toRaw: "Rahul <r@co.com>", ccRaw: "Madhav <madhav@co.com>", body: "Rahul, please review." })]), me }); assert.strictEqual(m.kpi.toAnswer, 0); });
+T("a direct ask to you counts toward 'Mails to answer'", () => { const m = DASH.build({ now: NOW, cache: cacheOf([inMail({ id: "a", subject: "Report", from: "boss@co.com", to: [{ email: "alex@co.com", type: 1 }], body: "Can you send the report?" })]), me }); assert.ok(m.kpi.toAnswer >= 1); });
+T("a cc'd mail does NOT count toward 'Mails to answer' (cc rule holds on the dashboard)", () => { const m = DASH.build({ now: NOW, cache: cacheOf([inMail({ id: "c", subject: "Report", from: "boss@co.com", to: [{ email: "r@co.com", type: 1 }, { email: "alex@co.com", type: 2 }], toRaw: "Morgan <r@co.com>", ccRaw: "Alex <alex@co.com>", body: "Morgan, please review." })]), me }); assert.strictEqual(m.kpi.toAnswer, 0); });
 T("build tolerates a broken cache without throwing", () => { const m = DASH.build({ now: NOW, cache: { junk: true }, me }); assert.ok(m && m.kpi); });
 
 // ── renderHtml(): safety + structure (pure over a model) ─────────────────────
@@ -35,7 +35,7 @@ T("no mail → 'Mail not synced' prompt shown", () => assert.ok(/Mail not synced
 T("nothing owed → honest empty states", () => { const h = DASH.renderHtml(model()); assert.ok(/Nothing you owe right now/.test(h) && /Nobody owes you anything/.test(h)); });
 T("overdue items raise the alert tone and count", () => { const h = DASH.renderHtml(model({ kpi: { ...model().kpi, iOwe: 2, iOweOverdue: 2 }, mine: [{ what: "a", id: "aaaaaa", due: "2026-12-01", when: "overdue" }, { what: "b", id: "bbbbbb", due: "2026-12-02", when: "overdue" }] })); assert.ok(/kpi alert/.test(h) && /2 overdue/.test(h)); });
 T("a KPI with a null value renders as '–', not 'null'", () => { const h = DASH.renderHtml(model()); assert.ok(/<div class="kv">–<\/div>/.test(h) && !/>null</.test(h)); });
-T("an owed-to-you item shows who owes it", () => { const h = DASH.renderHtml(model({ kpi: { ...model().kpi, owedToMe: 1 }, theirs: [{ who: "Priya", what: "send numbers", id: "cccccc", due: null }] })); assert.ok(/Priya/.test(h) && /send numbers/.test(h)); });
+T("an owed-to-you item shows who owes it", () => { const h = DASH.renderHtml(model({ kpi: { ...model().kpi, owedToMe: 1 }, theirs: [{ who: "Dana", what: "send numbers", id: "cccccc", due: null }] })); assert.ok(/Dana/.test(h) && /send numbers/.test(h)); });
 T("a pending habit is surfaced with the approve hint", () => { const h = DASH.renderHtml(model({ habits: [{ id: "h1", keyword: null, label: "open your dashboard", count: 3, of: 3, status: "new" }] })); assert.ok(/Habits Friday noticed/.test(h) && /to approve/.test(h) && /open your dashboard/.test(h)); });
 T("an unassigned action is listed under its own heading", () => { const h = DASH.renderHtml(model({ unassigned: [{ what: "book venue", id: "dddddd", sourceTitle: "Ops sync" }] })); assert.ok(/No owner yet/.test(h) && /book venue/.test(h)); });
 T("writeFile writes a dashboard.html into the data dir", () => { const f = DASH.writeFile(); assert.ok(fs.existsSync(f) && /^<!DOCTYPE html>/.test(fs.readFileSync(f, "utf8"))); });

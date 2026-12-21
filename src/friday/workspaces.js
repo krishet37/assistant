@@ -1,16 +1,16 @@
 // Workspaces — separate dashboards for separate streams of work.
 //
-// Defaults: "Walmart Vriddhi" (anything mentioning walmart / vriddhi) and
+// Defaults: "Acme Program" (anything mentioning acme / program) and
 // "Initiatives" (everything else). Every meeting and ledger item belongs to
 // one. When you record, import or add something, it goes to the workspace you
 // have open (or the one you pick). Older items and mail without a workspace
 // are sorted by keyword. Edit names/keywords in <data>/profile.json:
-//   "workspaces": [{ "id": "walmart-vriddhi", "name": "Walmart Vriddhi", "keywords": ["walmart", "vriddhi"] }, ...]
+//   "workspaces": [{ "id": "acme-program", "name": "Acme Program", "keywords": ["acme", "program"] }, ...]
 
 const profile = require("./profile");
 
 const DEFAULTS = [
-  { id: "walmart-vriddhi", name: "Walmart Vriddhi", keywords: ["walmart", "vriddhi", "walmart.com"] },
+  { id: "acme-program", name: "Acme Program", keywords: ["acme", "program", "acme.com"] },
   { id: "initiatives", name: "Initiatives", keywords: [] },
 ];
 
@@ -42,7 +42,7 @@ function setCurrent(id) {
   profile.save({ workspace: w.id });
   return w.id;
 }
-// by id, or by name / first word ("walmart", "initiatives")
+// by id, or by name / first word ("acme", "initiatives")
 function find(q) {
   const s = String(q || "").toLowerCase().trim();
   return list().find((w) => w.id === s || w.name.toLowerCase() === s || w.name.toLowerCase().startsWith(s) || w.id.startsWith(s)) || null;

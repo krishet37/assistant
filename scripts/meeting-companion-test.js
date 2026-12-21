@@ -28,7 +28,7 @@ const FAKE = {
       decisions: ["Ship the beta on 2026-12-05", "Cut feature X from v1"],
       actionItems: [
         { what: "Finish the release notes", owner: "Sam", due: "2026-12-04" },
-        { what: "Set up the staging deploy", owner: "Priya" },
+        { what: "Set up the staging deploy", owner: "Dana" },
       ],
       notifications: [
         { who: "Marketing", what: "beta ships Friday, prep the announcement", when: "2026-12-04", channel: "email" },

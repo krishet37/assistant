@@ -35,8 +35,8 @@ function lorem({ words, sentences, paragraphs } = {}) {
   const s = sentences || 3; return Array.from({ length: s }, () => sentence(6 + ri(8))).join(" ");
 }
 
-const FIRST = "Aarav Priya Rahul Anita Sam Mia Omar Lena Noah Zara Kabir Diya Leo Nina Ravi Sara Ethan Maya Ian Tara".split(" ");
-const LAST = "Sharma Patel Khan Rao Lee Silva Cohen Osei Nguyen Ali Mehta Das Roy Jain Bose Verma Gupta Shah Reddy Iyer".split(" ");
+const FIRST = "Aarav Dana Morgan Quinn Sam Mia Omar Lena Noah Zara Kabir Diya Leo Nina Drew Sara Ethan Maya Ian Tara".split(" ");
+const LAST = "Rivers Patel Khan Lin Lee Silva Cohen Osei Nguyen Ali Mehta Das Roy Jain Bose Hayes Gupta Brooks Reddy Iyer".split(" ");
 const DOMAINS = "example.com mail.com test.org demo.co inbox.net".split(" ");
 
 // testData({ fields, count }) -> rows of fake data. fields: a map name->type where

@@ -57,8 +57,8 @@ async function handle(message, cap, ctx, io) {
   }
 
   // ── dashboards (workspaces) ─────────────────────────────────────────────
-  if ((m = message.match(/^(?:workspace|dashboard|switch to|open)\s+(walmart.*|vriddhi.*|initiatives?|.+ workspace)$/i))) {
-    const w = ws.find(m[1].replace(/\s+workspace$/i, "").replace(/^vriddhi$/i, "walmart"));
+  if ((m = message.match(/^(?:workspace|dashboard|switch to|open)\s+(acme.*|program.*|initiatives?|.+ workspace)$/i))) {
+    const w = ws.find(m[1].replace(/\s+workspace$/i, "").replace(/^program$/i, "acme"));
     if (!w) { meta(`dashboards: ${ws.list().map((x) => x.name).join(", ")}`); return true; }
     ws.setCurrent(w.id);
     say(`switched to ${w.name}.`);
@@ -314,7 +314,7 @@ async function handle(message, cap, ctx, io) {
 
 // ── helpers ──────────────────────────────────────────────────────────────
 
-// "chase 3f9a2c" (an id on your list) vs "chase Priya about the deck" (a new item)
+// "chase 3f9a2c" (an id on your list) vs "chase Dana about the deck" (a new item)
 function isChaseId(low) {
   const m = low.match(/^chase\s+(\S+)$/);
   return !!(m && !records.getFollowUp(m[1]).error);
@@ -358,7 +358,7 @@ async function draftChaser(f, lang) {
 
 function showFollowUps(io) {
   const s = records.stats({ workspace: ws.current() });
-  io.meta(`dashboard: ${ws.name(ws.current())}  (switch with "workspace initiatives" / "workspace walmart")`);
+  io.meta(`dashboard: ${ws.name(ws.current())}  (switch with "workspace initiatives" / "workspace acme")`);
   if (!s.open) { io.say("nothing open — you're all caught up. 🎉"); return; }
   io.say(`You owe ${s.iOwe}${s.iOweOverdue ? ` (${s.iOweOverdue} overdue)` : ""} · owed to you ${s.owedToMe}${s.owedToMeOverdue ? ` (${s.owedToMeOverdue} overdue)` : ""}${s.unassigned ? ` · ${s.unassigned} with no owner` : ""}`);
   showList(io, "mine", "YOU OWE", true);

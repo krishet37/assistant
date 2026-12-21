@@ -30,7 +30,7 @@ function invitees(event, { isMe = isMeDefault } = {}) {
     n = n.replace(/\(.*?\)|<.*?>|\[.*?\]/g, "").replace(/\s+/g, " ").trim();
     if (!n || /@/.test(n) && !/\s/.test(n) && n.length > 60) continue;
     if (/^(conference room|room|meeting room)\b/i.test(n)) continue;
-    // "Shah, Priya" (Exchange style) → "Priya Shah"
+    // "Brooks, Dana" (Exchange style) → "Dana Brooks"
     const m = n.match(/^([^,]+),\s*([^,]+)$/); if (m) n = `${m[2]} ${m[1]}`;
     if (isMe(n)) continue;
     const k = n.toLowerCase(); if (seen.has(k)) continue; seen.add(k); out.push(n);

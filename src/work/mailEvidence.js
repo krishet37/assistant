@@ -1,4 +1,4 @@
-// Meeting promises kept by mail. A follow-up from a meeting ("Priya owes you the
+// Meeting promises kept by mail. A follow-up from a meeting ("Dana owes you the
 // vendor contract") often gets done in Outlook ("Vendor contract — attached").
 // This finds that evidence locally and SUGGESTS closing — it never closes by itself.
 //   theirs: a mail FROM that person, after the item was made, on the same thing

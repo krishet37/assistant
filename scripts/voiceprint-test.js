@@ -53,10 +53,10 @@ const silence = (s) => new Int16Array(Math.round(SR * s));
 const cat = (...a) => { const o = new Int16Array(a.reduce((s, x) => s + x.length, 0)); let p = 0; for (const x of a) { o.set(x, p); p += x.length; } return o; };
 
 const V = {
-  madhav: { f0: 115, tract: 1.0, breath: 0.2, seed: 1 },
-  priya: { f0: 215, tract: 1.17, breath: 0.35, seed: 2 },
-  rahul: { f0: 140, tract: 0.9, breath: 0.1, seed: 3 },
-  neha: { f0: 180, tract: 1.3, breath: 0.25, seed: 4 },
+  alex: { f0: 115, tract: 1.0, breath: 0.2, seed: 1 },
+  dana: { f0: 215, tract: 1.17, breath: 0.35, seed: 2 },
+  morgan: { f0: 140, tract: 0.9, breath: 0.1, seed: 3 },
+  robin: { f0: 180, tract: 1.3, breath: 0.25, seed: 4 },
 };
 // a meeting: [speaker, seconds] with pauses between turns
 function meeting(script, seed = 1) {
@@ -72,15 +72,15 @@ const truthAt = (truth, mid) => (truth.find((q) => mid >= q.a - 0.2 && mid <= q.
 (async () => {
   await t("voiceprints: the same voice is close, different voices are far", () => {
     const p = (who, s) => VP.embed(VP.frames(speak(V[who], 4, s)));
-    const same = VP.distance(p("priya", 1), p("priya", 2));
-    const near = Math.min(VP.distance(p("madhav", 1), p("rahul", 1)), VP.distance(p("priya", 1), p("neha", 1)));
+    const same = VP.distance(p("dana", 1), p("dana", 2));
+    const near = Math.min(VP.distance(p("alex", 1), p("morgan", 1)), VP.distance(p("dana", 1), p("robin", 1)));
     assert.ok(same < 0.8, `same voice ${same.toFixed(2)}`);
     assert.ok(near > same * 1.6, `closest pair of different voices ${near.toFixed(2)} vs same ${same.toFixed(2)}`);
     assert.strictEqual(VP.embed(VP.frames(silence(3))), null, "silence has no voiceprint");
   });
 
   await t("turns: a 4-person conversation is cut where the speaker changes", () => {
-    const { pcm, truth } = meeting([["priya", 3], ["madhav", 3.5], ["rahul", 3], ["neha", 3], ["priya", 2.5]]);
+    const { pcm, truth } = meeting([["dana", 3], ["alex", 3.5], ["morgan", 3], ["robin", 3], ["dana", 2.5]]);
     const ts = VP.turns(pcm, SR);
     assert.ok(ts.length >= 5 && ts.length <= 7, `turns ${ts.length}`);
     // no turn straddles two people
@@ -92,54 +92,54 @@ const truthAt = (truth, mid) => (truth.find((q) => mid >= q.a - 0.2 && mid <= q.
 
   let owner;
   await t("enrolment: 15 s of your voice is learned; 5 s is refused", () => {
-    const short = VP.enroll([speak(V.madhav, 5, 9)]);
+    const short = VP.enroll([speak(V.alex, 5, 9)]);
     assert.ok(!short.ok && /talk for about 20 seconds/.test(short.error));
-    const r = VP.enroll([cat(speak(V.madhav, 8, 10), silence(0.5), speak(V.madhav, 8, 11))]);
+    const r = VP.enroll([cat(speak(V.alex, 8, 10), silence(0.5), speak(V.alex, 8, 11))]);
     assert.ok(r.ok, r.error); owner = r.profile;
     assert.ok(fs.existsSync(process.env.FRIDAY_VOICE_FILE) && VP.loadOwner().print);
   });
 
   await t("diarizer: only YOUR voice is you; each other person gets one stable label", () => {
-    const script = [["priya", 3], ["madhav", 3], ["rahul", 3], ["neha", 3], ["priya", 3], ["rahul", 2.5], ["madhav", 3], ["neha", 3]];
+    const script = [["dana", 3], ["alex", 3], ["morgan", 3], ["robin", 3], ["dana", 3], ["morgan", 2.5], ["alex", 3], ["robin", 3]];
     const { pcm, truth } = meeting(script, 3);
-    const dz = VP.createDiarizer({ owner, meName: "Madhav" });
+    const dz = VP.createDiarizer({ owner, meName: "Alex" });
     const items = VP.turns(pcm, SR).map((x) => ({ x, print: x.print, who: dz.assign(x.print) }));
     const done = dz.finalize(items);
     const byWho = {};
     for (const it of done) { const w = truthAt(truth, (it.x.startSec + it.x.endSec) / 2); if (!w) continue; (byWho[w] = byWho[w] || new Set()).add(it.who.isMe ? "ME" : dz.resolve(it.who.key)); }
-    assert.deepStrictEqual([...byWho.madhav], ["ME"], "Madhav = me, every time");
-    for (const w of ["priya", "rahul", "neha"]) { assert.strictEqual(byWho[w].size, 1, `${w} got ${[...byWho[w]]}`); assert.ok(!byWho[w].has("ME"), `${w} labelled as me`); }
-    const keys = ["priya", "rahul", "neha"].map((w) => [...byWho[w]][0]);
+    assert.deepStrictEqual([...byWho.alex], ["ME"], "Alex = me, every time");
+    for (const w of ["dana", "morgan", "robin"]) { assert.strictEqual(byWho[w].size, 1, `${w} got ${[...byWho[w]]}`); assert.ok(!byWho[w].has("ME"), `${w} labelled as me`); }
+    const keys = ["dana", "morgan", "robin"].map((w) => [...byWho[w]][0]);
     assert.strictEqual(new Set(keys).size, 3, "three different people, three labels");
   });
 
   await t("diarizer: with no enrolled voice nobody is 'you' (the old bug: everyone was you)", () => {
-    const { pcm } = meeting([["madhav", 3], ["priya", 3], ["rahul", 3]], 5);
-    const dz = VP.createDiarizer({ owner: null, meName: "Madhav" });
+    const { pcm } = meeting([["alex", 3], ["dana", 3], ["morgan", 3]], 5);
+    const dz = VP.createDiarizer({ owner: null, meName: "Alex" });
     const out = VP.turns(pcm, SR).map((x) => dz.assign(x.print));
     assert.ok(out.every((w) => !w.isMe), JSON.stringify(out));
     assert.ok(new Set(out.map((w) => w.key)).size >= 3);
   });
 
   await t("introductions name that one voice; a name used twice joins two groups; 'me' can't be taken", () => {
-    const dz = VP.createDiarizer({ owner: null, meName: "Madhav" });
-    const a = dz.assign(VP.embed(VP.frames(speak(V.priya, 4, 1))));
-    const b = dz.assign(VP.embed(VP.frames(speak(V.rahul, 4, 1))));
-    assert.ok(dz.introduce(a.key, "Priya").ok);
-    assert.strictEqual(dz.labelOf(a.key), "Priya"); assert.strictEqual(dz.labelOf(b.key), "Speaker B");
+    const dz = VP.createDiarizer({ owner: null, meName: "Alex" });
+    const a = dz.assign(VP.embed(VP.frames(speak(V.dana, 4, 1))));
+    const b = dz.assign(VP.embed(VP.frames(speak(V.morgan, 4, 1))));
+    assert.ok(dz.introduce(a.key, "Dana").ok);
+    assert.strictEqual(dz.labelOf(a.key), "Dana"); assert.strictEqual(dz.labelOf(b.key), "Speaker B");
     assert.ok(dz.introduce(a.key, "Someone").error, "a named speaker keeps the name");
-    assert.ok(dz.introduce("me", "Rahul").error, "you can't be renamed by someone's introduction");
+    assert.ok(dz.introduce("me", "Morgan").error, "you can't be renamed by someone's introduction");
     // the same voice later still gets the name
-    assert.strictEqual(dz.assign(VP.embed(VP.frames(speak(V.priya, 4, 7)))).label, "Priya");
+    assert.strictEqual(dz.assign(VP.embed(VP.frames(speak(V.dana, 4, 7)))).label, "Dana");
     // one person split into two groups (a very strict diarizer): naming both the same joins them
     const strict = VP.createDiarizer({ owner: null, join: 0.05 });
-    const p1 = strict.assign(VP.embed(VP.frames(speak(V.priya, 4, 1)))), p2 = strict.assign(VP.embed(VP.frames(speak(V.priya, 4, 2))));
+    const p1 = strict.assign(VP.embed(VP.frames(speak(V.dana, 4, 1)))), p2 = strict.assign(VP.embed(VP.frames(speak(V.dana, 4, 2))));
     assert.notStrictEqual(p1.key, p2.key, "split on purpose");
-    strict.rename(p1.label, "Priya");
-    const j = strict.rename(p2.label, "Priya");
+    strict.rename(p1.label, "Dana");
+    const j = strict.rename(p2.label, "Dana");
     assert.ok(j.joined, JSON.stringify(j));
     assert.strictEqual(strict.speakers().length, 1);
-    assert.strictEqual(strict.labelOf(p2.key), "Priya", "old key still resolves");
+    assert.strictEqual(strict.labelOf(p2.key), "Dana", "old key still resolves");
   });
 
   await t("a WAV recording: 16-bit PCM read at any rate (stereo averaged, resampled to 16 kHz); learn your voice from it", () => {
@@ -150,21 +150,21 @@ const truthAt = (truth, mid) => (truth.find((q) => mid >= q.a - 0.2 && mid <= q.
       for (let i = 0; i < n; i++) { const v = pcm[Math.min(pcm.length - 1, Math.floor(i * SR / sr))]; for (let c = 0; c < ch; c++) b.writeInt16LE(v, 44 + (i * ch + c) * 2); }
       fs.writeFileSync(file, b);
     };
-    const voice = cat(speak(V.madhav, 8, 21), silence(0.5), speak(V.madhav, 8, 22));
+    const voice = cat(speak(V.alex, 8, 21), silence(0.5), speak(V.alex, 8, 22));
     const f1 = path.join(TMP, "me-44k-stereo.wav"); writeWav(f1, voice, 44100, 2);
     const back = VP.readWav(f1);
     assert.ok(Math.abs(back.length - voice.length) < 20, `length ${back.length} vs ${voice.length}`);
     const vf = path.join(TMP, "voice2.json");
     const r = VP.enrollFile(f1, { file: vf });
     assert.ok(r.ok, r.error);
-    assert.ok(VP.distance(VP.embed(VP.frames(speak(V.madhav, 4, 23))), r.profile.print) < r.profile.accept, "the resampled recording still sounds like you");
+    assert.ok(VP.distance(VP.embed(VP.frames(speak(V.alex, 4, 23))), r.profile.print) < r.profile.accept, "the resampled recording still sounds like you");
     fs.writeFileSync(path.join(TMP, "x.wav"), "not a wav");
     assert.throws(() => VP.readWav(path.join(TMP, "x.wav")), /not a WAV/);
   });
 
   await t("long meetings: a noisy room can't spawn endless speakers (cap); a minute of audio is fast", () => {
     const dz = VP.createDiarizer({ owner: null, maxSpeakers: 3 });
-    const vs = [V.madhav, V.priya, V.rahul, V.neha, { f0: 260, tract: 1.4, breath: 0.4, seed: 9 }];
+    const vs = [V.alex, V.dana, V.morgan, V.robin, { f0: 260, tract: 1.4, breath: 0.4, seed: 9 }];
     for (const v of vs) dz.assign(VP.embed(VP.frames(speak(v, 3, 1))));
     assert.ok(dz.speakers().length <= 3, `${dz.speakers().length} speakers`);
     const minute = cat(...Array.from({ length: 12 }, (_, k) => cat(speak(vs[k % 4], 4.5, k), silence(0.5))));
@@ -175,32 +175,32 @@ const truthAt = (truth, mid) => (truth.find((q) => mid >= q.a - 0.2 && mid <= q.
 
   await t("callAudio: a chunk too short to fingerprint is 'Room', never you; a short reply still gets its voice", async () => {
     const lines = [];
-    const tx = CA.createCallTranscriber({ dir: path.join(TMP, "short"), meName: "Madhav", owner, onText: (text, spk) => lines.push(spk),
+    const tx = CA.createCallTranscriber({ dir: path.join(TMP, "short"), meName: "Alex", owner, onText: (text, spk) => lines.push(spk),
       transcribe: async () => "uh huh", transcribeSegments: async () => [{ t0: 0, t1: 1.2, text: "Yes, I can do that." }] });
     // a 1 s chunk with only 0.25 s of sound: long enough to transcribe, too little to fingerprint
     const blip = new Int16Array(SR); for (let i = 0; i < SR * 0.25; i++) blip[i] = i % 40 < 20 ? 7000 : -7000;
     const t0 = Date.now();
     assert.ok(tx.addChunk({ channel: "me", pcm: blip, sampleRate: SR, start: t0, end: t0 + 1000 }) !== false, "not skipped as silence");
-    tx.addChunk({ channel: "me", pcm: cat(speak(V.priya, 1.2, 4), silence(0.2)), sampleRate: SR, start: t0 + 2000, end: t0 + 3400 });
+    tx.addChunk({ channel: "me", pcm: cat(speak(V.dana, 1.2, 4), silence(0.2)), sampleRate: SR, start: t0 + 2000, end: t0 + 3400 });
     await tx.finish({ maxWaitMs: 20000 });
     assert.strictEqual(lines[0], "Room", JSON.stringify(lines));
-    assert.ok(lines[1] && lines[1] !== "Madhav" && lines[1] !== "Room", JSON.stringify(lines));
+    assert.ok(lines[1] && lines[1] !== "Alex" && lines[1] !== "Room", JSON.stringify(lines));
   });
 
   await t("whisper segments are matched to who was speaking", () => {
     const segs = VP.parseSegments("[00:00:00.000 --> 00:00:02.500]   I'll send the deck by Friday.\n[00:00:03.000 --> 00:00:05.000]  Can you share the contract?\n[00:00:05.000 --> 00:00:06.000]  Before Monday.\n");
     assert.strictEqual(segs.length, 3); assert.strictEqual(segs[1].t0, 3);
-    const lines = VP.attribute(segs, [{ startSec: 0, endSec: 2.7, who: { key: "me", label: "Madhav", isMe: true } }, { startSec: 2.9, endSec: 6.2, who: { key: "s1", label: "Priya" } }]);
-    assert.deepStrictEqual(lines.map((l) => [l.who.label, l.text]), [["Madhav", "I'll send the deck by Friday."], ["Priya", "Can you share the contract? Before Monday."]]);
+    const lines = VP.attribute(segs, [{ startSec: 0, endSec: 2.7, who: { key: "me", label: "Alex", isMe: true } }, { startSec: 2.9, endSec: 6.2, who: { key: "s1", label: "Dana" } }]);
+    assert.deepStrictEqual(lines.map((l) => [l.who.label, l.text]), [["Alex", "I'll send the deck by Friday."], ["Dana", "Can you share the contract? Before Monday."]]);
   });
 
   await t("callAudio end to end: one room mic, three people → three names in the transcript, only you as you", async () => {
-    const { pcm, truth } = meeting([["madhav", 3], ["priya", 3], ["rahul", 3], ["priya", 2.5]], 11);
+    const { pcm, truth } = meeting([["alex", 3], ["dana", 3], ["morgan", 3], ["dana", 2.5]], 11);
     const lines = [];
     // fake whisper: one segment per true turn, with timestamps — like whisper without -nt
-    const say = { madhav: "I will send the pricing deck by Friday.", priya: "Hi, I'm Priya. Can you share the vendor contract?", rahul: "I'll book the venue next week." };
+    const say = { alex: "I will send the pricing deck by Friday.", dana: "Hi, I'm Dana. Can you share the vendor contract?", morgan: "I'll book the venue next week." };
     const tx = CA.createCallTranscriber({
-      dir: path.join(TMP, "call"), meName: "Madhav", owner, onText: (text, spk) => lines.push([spk, text]),
+      dir: path.join(TMP, "call"), meName: "Alex", owner, onText: (text, spk) => lines.push([spk, text]),
       transcribe: async () => { throw new Error("not used"); },
       transcribeSegments: async () => truth.map((q) => ({ t0: q.a, t1: q.b, text: say[q.who] })),
     });
@@ -208,43 +208,43 @@ const truthAt = (truth, mid) => (truth.find((q) => mid >= q.a - 0.2 && mid <= q.
     const r = await tx.finish({ maxWaitMs: 20000 });
     const fin = r.lines.map((l) => l.speaker);
     assert.strictEqual(fin.length, 4, JSON.stringify(r.lines));
-    assert.strictEqual(fin[0], "Madhav");
-    assert.strictEqual(fin[1], "Priya", "Priya's introduction named her voice");
-    assert.ok(/^Speaker [A-Z]$/.test(fin[2]), `Rahul is an unnamed other speaker, got ${fin[2]}`);
-    assert.strictEqual(fin[3], "Priya", "Priya again, recognised by voice");
+    assert.strictEqual(fin[0], "Alex");
+    assert.strictEqual(fin[1], "Dana", "Dana's introduction named her voice");
+    assert.ok(/^Speaker [A-Z]$/.test(fin[2]), `Morgan is an unnamed other speaker, got ${fin[2]}`);
+    assert.strictEqual(fin[3], "Dana", "Dana again, recognised by voice");
     assert.ok(!r.lines.slice(1).some((l) => l.isMe), "nobody else is you");
     assert.strictEqual(r.speakers.knowsYourVoice, true);
   });
 
   await t("callAudio: no enrolled voice → room lines are never labelled as you; 'Speaker A was me' learns your voice", async () => {
     try { fs.unlinkSync(process.env.FRIDAY_VOICE_FILE); } catch {}
-    const { pcm, truth } = meeting([["madhav", 9], ["priya", 3], ["madhav", 9]], 13);
+    const { pcm, truth } = meeting([["alex", 9], ["dana", 3], ["alex", 9]], 13);
     const states = [];
-    const tx = CA.createCallTranscriber({ dir: path.join(TMP, "call2"), meName: "Madhav", owner: null, onText: () => {}, onState: (s) => states.push(s), transcribeSegments: async () => truth.map((q) => ({ t0: q.a, t1: q.b, text: q.who + " talking" })) });
+    const tx = CA.createCallTranscriber({ dir: path.join(TMP, "call2"), meName: "Alex", owner: null, onText: () => {}, onState: (s) => states.push(s), transcribeSegments: async () => truth.map((q) => ({ t0: q.a, t1: q.b, text: q.who + " talking" })) });
     tx.addChunk({ channel: "me", pcm, sampleRate: SR, start: 0, end: 1 });
     const r = await tx.finish({ maxWaitMs: 20000 });
-    assert.ok(r.lines.every((l) => !l.isMe && l.speaker !== "Madhav"), JSON.stringify(r.lines));
+    assert.ok(r.lines.every((l) => !l.isMe && l.speaker !== "Alex"), JSON.stringify(r.lines));
     assert.ok(states.some((s) => s.voice === "not-enrolled"), "the user is told to teach Friday their voice");
     const mine = r.lines[0].speaker;
     const c = tx.claimAsMe(mine);
     assert.ok(c.ok && c.learn.ok, JSON.stringify(c));
     assert.ok(VP.loadOwner(), "owner voice saved for the next meeting");
     const after = tx.final().lines;
-    assert.deepStrictEqual(after.map((l) => l.speaker === "Madhav"), [true, false, true], JSON.stringify(after));
+    assert.deepStrictEqual(after.map((l) => l.speaker === "Alex"), [true, false, true], JSON.stringify(after));
   });
 
-  await t("app: 'Speaker B is Priya' relabels the saved transcript (line prefixes only)", async () => {
-    process.env.FRIDAY_ME_NAME = "Madhav";
+  await t("app: 'Speaker B is Dana' relabels the saved transcript (line prefixes only)", async () => {
+    process.env.FRIDAY_ME_NAME = "Alex";
     const appApi = require("../src/friday/appApi");
-    let o; const listen = { kind: "call", startContinuous(x) { o = x; setTimeout(() => x.onReady({ me: true }), 1); return { stop() {}, finish: async () => ({ lines: [{ speaker: "Speaker B", text: "Speaker B here, I'll send it." }, { speaker: "Madhav", text: "Thanks." }], speakers: { room: [], call: [] } }), done: new Promise(() => {}), rename: () => ({ ok: true, from: "Speaker B", to: "Priya" }) }; } };
+    let o; const listen = { kind: "call", startContinuous(x) { o = x; setTimeout(() => x.onReady({ me: true }), 1); return { stop() {}, finish: async () => ({ lines: [{ speaker: "Speaker B", text: "Speaker B here, I'll send it." }, { speaker: "Alex", text: "Thanks." }], speakers: { room: [], call: [] } }), done: new Promise(() => {}), rename: () => ({ ok: true, from: "Speaker B", to: "Dana" }) }; } };
     const api = appApi.createAppApi({ cap: {}, emit: () => {}, listenImpl: listen });
     const { file } = api.startMeeting({ title: "Speakers" });
     o.onText("placeholder", "Speaker B", { channel: "me" });
     await api.stopListening({ analyse: false });
-    assert.strictEqual(fs.readFileSync(file, "utf8"), "Speaker B: Speaker B here, I'll send it.\nMadhav: Thanks.\n", "final labels written");
-    const out = await api.command("Speaker B is Priya");
-    assert.ok(/Priya/.test(out.lines[0].text), JSON.stringify(out));
-    assert.strictEqual(fs.readFileSync(file, "utf8"), "Priya: Speaker B here, I'll send it.\nMadhav: Thanks.\n");
+    assert.strictEqual(fs.readFileSync(file, "utf8"), "Speaker B: Speaker B here, I'll send it.\nAlex: Thanks.\n", "final labels written");
+    const out = await api.command("Speaker B is Dana");
+    assert.ok(/Dana/.test(out.lines[0].text), JSON.stringify(out));
+    assert.strictEqual(fs.readFileSync(file, "utf8"), "Dana: Speaker B here, I'll send it.\nAlex: Thanks.\n");
   });
 
   try { fs.rmSync(TMP, { recursive: true, force: true }); } catch {}

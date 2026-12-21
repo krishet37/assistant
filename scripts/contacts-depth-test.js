@@ -10,23 +10,23 @@ const path = require("path");
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fri-ct-"));
 process.env.FRIDAY_RECORDS_FILE = path.join(dir, "followups.json");
-process.env.FRIDAY_ME_NAME = "Madhav";
+process.env.FRIDAY_ME_NAME = "Alex";
 const records = require("../src/work/records");
 const C = require("../src/work/contacts");
 
 const NOW = () => new Date("2026-12-17T00:00:00");
-// Seed a small book: Jordan (I owe 1 overdue + they owe 1), Priya (I owe 1), me (excluded).
+// Seed a small book: Jordan (I owe 1 overdue + they owe 1), Dana (I owe 1), me (excluded).
 records.addFollowUp({ who: "Jordan", what: "send the signed contract", direction: "mine", due: "2020-01-01" });
 records.addFollowUp({ who: "Jordan", what: "review the pitch deck", direction: "theirs" });
-records.addFollowUp({ who: "Priya", what: "share the meeting notes", direction: "mine" });
-records.addFollowUp({ who: "Madhav", what: "my own private task", direction: "mine" });
+records.addFollowUp({ who: "Dana", what: "share the meeting notes", direction: "mine" });
+records.addFollowUp({ who: "Alex", what: "my own private task", direction: "mine" });
 
 let pass = 0, fail = 0;
 const T = (name, fn) => { try { fn(); pass++; } catch (e) { fail++; console.log("FAIL ", name, "\n      ", String((e && e.message) || e).split("\n")[0]); } };
 
 // ── people ───────────────────────────────────────────────────────────────────
-T("people excludes me (never my own contact)", () => { const ppl = C.people({ now: NOW }); assert.ok(!ppl.some((p) => /madhav/i.test(p.name))); });
-T("people lists the real contacts", () => { const names = C.people({ now: NOW }).map((p) => p.name); assert.ok(names.includes("Jordan") && names.includes("Priya")); });
+T("people excludes me (never my own contact)", () => { const ppl = C.people({ now: NOW }); assert.ok(!ppl.some((p) => /alex/i.test(p.name))); });
+T("people lists the real contacts", () => { const names = C.people({ now: NOW }).map((p) => p.name); assert.ok(names.includes("Jordan") && names.includes("Dana")); });
 T("open counts are per person", () => { const j = C.people({ now: NOW }).find((p) => p.name === "Jordan"); assert.strictEqual(j.open, 2); });
 T("direction splits into iOwe vs theyOwe", () => { const j = C.people({ now: NOW }).find((p) => p.name === "Jordan"); assert.ok(j.iOwe === 1 && j.theyOwe === 1); });
 T("an overdue item is counted overdue", () => { const j = C.people({ now: NOW }).find((p) => p.name === "Jordan"); assert.ok(j.overdue >= 1); });

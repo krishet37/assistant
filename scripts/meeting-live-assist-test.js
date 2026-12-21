@@ -29,16 +29,16 @@ const la = require("../src/work/meetingLiveAssist");
   });
 
   await t("createLiveAssist: runs the mic loop, emits cues from lookups", async () => {
-    const phrases = [{ ok: true, text: "Priya raised the Acme contract." }, { ok: true, text: "Nothing notable here." }, { ok: false }];
+    const phrases = [{ ok: true, text: "Dana raised the Acme contract." }, { ok: true, text: "Nothing notable here." }, { ok: false }];
     let i = 0;
     const cues = [];
     const a = la.createLiveAssist({
       listen: async () => phrases[i++] || { ok: false },
-      lookup: async (term) => (/acme|priya/i.test(term) ? { results: [{ kind: "meeting", title: "past " + term }] } : { results: [] }),
+      lookup: async (term) => (/acme|dana/i.test(term) ? { results: [{ kind: "meeting", title: "past " + term }] } : { results: [] }),
       onCue: (c) => cues.push(c.term),
     });
     const r = await a.run({ maxSeconds: 100 });
-    assert.ok(cues.includes("Acme") && cues.includes("Priya") && r.cues.length >= 2);
+    assert.ok(cues.includes("Acme") && cues.includes("Dana") && r.cues.length >= 2);
   });
 
   await t("createLiveAssist: requires listen + lookup", () => {

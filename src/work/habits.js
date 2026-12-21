@@ -10,7 +10,7 @@
 // A habit is an action that followed at least FRIDAY_HABIT_MIN (default 3) of
 // your recent meetings, and at least 60% of them, within FRIDAY_HABIT_HOURS
 // (default 3) hours. It can be general ("after meetings you email the recap to
-// the attendees") or tied to a word in the meeting title ("after *Walmart*
+// the attendees") or tied to a word in the meeting title ("after *Acme*
 // meetings you update tracker.xlsx").
 //
 // Permission, twice:
@@ -113,7 +113,7 @@ function detect({ events = loadEvents(), windowHours = Number(process.env.FRIDAY
   };
   const out = tally(followed).map((h) => ({ key: h.sig, keyword: null, ...h, label: label(h.sig, names) }));
   const general = new Set(out.map((h) => h.sig));
-  // title-specific habits ("after Walmart meetings ...")
+  // title-specific habits ("after Acme meetings ...")
   const words = new Map();
   for (const f of followed) for (const w of titleWords(f.m.title)) words.set(w, (words.get(w) || 0) + 1);
   for (const [w, n] of words) {

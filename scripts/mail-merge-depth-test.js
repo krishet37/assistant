@@ -14,17 +14,17 @@ T("fields lowercases names", () => assert.deepStrictEqual(M.fields("{{Name}}"), 
 T("a template with no tokens has no fields", () => assert.deepStrictEqual(M.fields("plain text"), []));
 
 // ── lookup ───────────────────────────────────────────────────────────────────
-T("lookup is case-insensitive", () => assert.strictEqual(M.lookup({ Name: "Priya" }, "name"), "Priya"));
+T("lookup is case-insensitive", () => assert.strictEqual(M.lookup({ Name: "Dana" }, "name"), "Dana"));
 T("lookup returns undefined for a missing field", () => assert.strictEqual(M.lookup({ a: 1 }, "b"), undefined));
 
 // ── render ───────────────────────────────────────────────────────────────────
-T("render substitutes a field", () => assert.strictEqual(M.render("Hi {{name}}", { name: "Priya" }).text, "Hi Priya"));
+T("render substitutes a field", () => assert.strictEqual(M.render("Hi {{name}}", { name: "Dana" }).text, "Hi Dana"));
 T("render matches fields case-insensitively", () => assert.strictEqual(M.render("Hi {{name}}", { Name: "Sam" }).text, "Hi Sam"));
 T("a missing field is reported and blanked", () => { const r = M.render("Hi {{name}}", {}); assert.strictEqual(r.text, "Hi "); assert.deepStrictEqual(r.missing, ["name"]); });
 T("a default is used for a missing field ({{x|there}})", () => { const r = M.render("Hi {{name|there}}", {}); assert.strictEqual(r.text, "Hi there"); assert.strictEqual(r.missing.length, 0); });
-T("a present field ignores its default", () => assert.strictEqual(M.render("Hi {{name|there}}", { name: "Priya" }).text, "Hi Priya"));
+T("a present field ignores its default", () => assert.strictEqual(M.render("Hi {{name|there}}", { name: "Dana" }).text, "Hi Dana"));
 T("the upper filter is applied", () => assert.strictEqual(M.render("{{code|upper}}", { code: "ab" }).text, "AB"));
-T("the title filter is applied", () => assert.strictEqual(M.render("{{n|title}}", { n: "priya sharma" }).text, "Priya Sharma"));
+T("the title filter is applied", () => assert.strictEqual(M.render("{{n|title}}", { n: "dana rivers" }).text, "Dana Rivers"));
 T("a known filter on a missing field still reports missing", () => { const r = M.render("{{name|upper}}", {}); assert.ok(r.missing.includes("name")); });
 T("whitespace inside the token is tolerated", () => assert.strictEqual(M.render("Hi {{ name }}", { name: "X" }).text, "Hi X"));
 

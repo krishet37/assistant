@@ -10,7 +10,7 @@ const T = {
   en: {
     "nav.home": "Today", "nav.meetings": "Meetings", "nav.ledger": "Ledger", "nav.timeline": "Timeline", "nav.mail": "Mail", "nav.files": "Files", "nav.habits": "Habits", "nav.settings": "Settings",
     "mic.speak": "Speak", "mic.record": "Record meeting", "mic.stop": "Stop", "mic.listening": "Listening for your command…", "mic.recording": "Recording", "mic.heardNothing": "Didn't catch that.",
-    "cmd.run": "Ask", "cmd.ph": "Ask Friday, or type a command — e.g. waiting on Rahul for the invoice by Friday",
+    "cmd.run": "Ask", "cmd.ph": "Ask Friday, or type a command — e.g. waiting on Morgan for the invoice by Friday",
     "approve.title": "Friday wants to", "approve.no": "Don't allow", "approve.yes": "Allow",
     "greet.morning": "Good morning", "greet.afternoon": "Good afternoon", "greet.evening": "Good evening",
     "dena": "You owe", "dena.gloss": "what you have to do", "lena": "Owed to you", "lena.gloss": "what others have to do for you", "late": "late", "noowner": "No owner yet:",
@@ -52,7 +52,7 @@ const $ = (s) => document.querySelector(s);
 const view = $("#view");
 const toast = (msg) => { const el = $("#toast"); el.textContent = msg; el.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("show"), 4200); };
 const fmtDate = (iso) => { if (!iso) return ""; const d = new Date(String(iso).length === 10 ? iso + "T00:00:00" : iso); return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" }); };
-// The timeline as Manish's team writes it: Immediate, Ongoing, 08 Dec, 14–15 Dec, Done…
+// The timeline as Taylor's team writes it: Immediate, Ongoing, 08 Dec, 14–15 Dec, Done…
 function tl(f) {
   const k = f.timelineKind;
   if (k === "ongoing") return "Ongoing";
@@ -231,7 +231,7 @@ async function meetingDoc(id) {
 const DIR_LABEL = { mine: "I owe this", theirs: "Owed to me", others: "Between other people", unassigned: "No owner yet" };
 function editItem(f, meetingId) {
   const dirSel = h("select", {}, ...Object.entries(DIR_LABEL).map(([v, l]) => h("option", { value: v, selected: v === f.direction, text: l })));
-  const whoI = h("input", { value: f.who || "", placeholder: "The other person (e.g. Madhav)", style: "width:100%" });
+  const whoI = h("input", { value: f.who || "", placeholder: "The other person (e.g. Alex)", style: "width:100%" });
   const whatI = h("input", { value: f.what || "", style: "width:100%" });
   const dueI = h("input", { value: f.due ? String(f.due).slice(0, 10) : (f.timeline || ""), placeholder: "e.g. 11 Dec, Friday, kal, Immediate", style: "width:100%" });
   dialog("Edit item", [h("label", { class: "f" }, "Who owes it", dirSel), h("label", { class: "f" }, "Person", whoI), h("label", { class: "f" }, "What", whatI), h("label", { class: "f" }, "By when", dueI)],
@@ -278,7 +278,7 @@ async function importTranscript(btn) {
   });
 }
 function pasteTranscript() {
-  const ta = h("textarea", { rows: 12, placeholder: "Priya: …\nKrish: …" });
+  const ta = h("textarea", { rows: 12, placeholder: "Dana: …\nRiley: …" });
   dialog(t("m.paste"), [ta], [{ label: t("cancel") }, { label: t("summarise"), primary: true, run: async (btn) => { await busy(btn, async () => afterAnalysis(await call("analyzeText", { text: ta.value }))); } }]);
 }
 function afterAnalysis(r) {

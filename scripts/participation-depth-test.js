@@ -34,10 +34,10 @@ T("a participant well below fair share is flagged quiet", () => { const p = MS.p
 T("an active participant is not flagged quiet", () => { const p = MS.participation(quietRoom); assert.ok(!p.quiet.some((q) => q.speaker === "A")); });
 
 // ── the user's own share ─────────────────────────────────────────────────────
-T("my share is reported when I'm in the transcript", () => { const p = MS.participation([line("Madhav", 10), line("Priya", 10)].join("\n"), { meName: "Madhav" }); assert.ok(p.you && typeof p.you.share === "number"); });
-T("I'm flagged 'low' when I barely spoke", () => { const p = MS.participation([line("Priya", 40), line("Rahul", 40), line("Madhav", 1)].join("\n"), { meName: "Madhav" }); assert.ok(p.you.low === true); });
-T("I'm flagged 'dominated' when I hogged the floor", () => { const p = MS.participation([line("Madhav", 80), line("Priya", 5), line("Rahul", 5)].join("\n"), { meName: "Madhav" }); assert.ok(p.you.dominated === true); });
-T("no me in the transcript → you is null", () => assert.strictEqual(MS.participation([line("A", 10), line("B", 10)].join("\n"), { meName: "Madhav" }).you, null));
+T("my share is reported when I'm in the transcript", () => { const p = MS.participation([line("Alex", 10), line("Dana", 10)].join("\n"), { meName: "Alex" }); assert.ok(p.you && typeof p.you.share === "number"); });
+T("I'm flagged 'low' when I barely spoke", () => { const p = MS.participation([line("Dana", 40), line("Morgan", 40), line("Alex", 1)].join("\n"), { meName: "Alex" }); assert.ok(p.you.low === true); });
+T("I'm flagged 'dominated' when I hogged the floor", () => { const p = MS.participation([line("Alex", 80), line("Dana", 5), line("Morgan", 5)].join("\n"), { meName: "Alex" }); assert.ok(p.you.dominated === true); });
+T("no me in the transcript → you is null", () => assert.strictEqual(MS.participation([line("A", 10), line("B", 10)].join("\n"), { meName: "Alex" }).you, null));
 
 // ── render ───────────────────────────────────────────────────────────────────
 T("render shows each speaker's share", () => { const r = MS.renderParticipation(MS.participation(balanced)); assert.ok(/Talk-time/.test(r) && /A 33%|A 34%/.test(r)); });

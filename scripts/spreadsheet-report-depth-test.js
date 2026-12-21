@@ -14,10 +14,10 @@ let pass = 0, fail = 0;
 const T = (name, fn) => { try { fn(); pass++; } catch (e) { fail++; console.log("FAIL ", name, "\n      ", String((e && e.message) || e).split("\n")[0]); } };
 
 const rows = [
-  { region: "East", amount: "100", rep: "Priya" },
-  { region: "West", amount: "50", rep: "Rahul" },
-  { region: "East", amount: "30", rep: "Priya" },
-  { region: "West", amount: "", rep: "Deepa" },
+  { region: "East", amount: "100", rep: "Dana" },
+  { region: "West", amount: "50", rep: "Morgan" },
+  { region: "East", amount: "30", rep: "Dana" },
+  { region: "West", amount: "", rep: "Casey" },
 ];
 
 // ── profile ──────────────────────────────────────────────────────────────────
@@ -25,7 +25,7 @@ T("profile reports row count and columns", () => { const p = SR.profile(rows); a
 T("a numeric column is typed number with stats", () => { const amt = SR.profile(rows).columns.find((c) => c.name === "amount"); assert.strictEqual(amt.type, "number"); assert.strictEqual(amt.sum, 180); assert.strictEqual(amt.min, 30); assert.strictEqual(amt.max, 100); });
 T("missing values are counted", () => { const amt = SR.profile(rows).columns.find((c) => c.name === "amount"); assert.strictEqual(amt.missing, 1); });
 T("mean and median are computed", () => { const amt = SR.profile(rows).columns.find((c) => c.name === "amount"); assert.strictEqual(amt.mean, 60); assert.strictEqual(amt.median, 50); });
-T("a text column lists top categories", () => { const rep = SR.profile(rows).columns.find((c) => c.name === "rep"); assert.strictEqual(rep.type, "text"); assert.ok(rep.top[0].value === "Priya" && rep.top[0].n === 2); });
+T("a text column lists top categories", () => { const rep = SR.profile(rows).columns.find((c) => c.name === "rep"); assert.strictEqual(rep.type, "text"); assert.ok(rep.top[0].value === "Dana" && rep.top[0].n === 2); });
 T("distinct counts unique present values", () => { const region = SR.profile(rows).columns.find((c) => c.name === "region"); assert.strictEqual(region.distinct, 2); });
 T("a mostly-text column stays text (80% rule)", () => { const p = SR.profile([{ x: "1" }, { x: "2" }, { x: "a" }]); assert.strictEqual(p.columns[0].type, "text"); });
 T("an 80%-numeric column is number", () => { const p = SR.profile([{ x: "1" }, { x: "2" }, { x: "3" }, { x: "4" }, { x: "a" }]); assert.strictEqual(p.columns[0].type, "number"); });

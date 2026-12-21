@@ -30,7 +30,7 @@ A("checkbox markers are stripped from the captured action", () => { const a = DO
 
 // ── outline: entities ────────────────────────────────────────────────────────
 A("ISO and worded dates are extracted", () => { const o = DOC.outline("Due 2026-12-20 and also Dec 5, 2026."); assert.ok(o.dates.some((d) => /2026-12-20/.test(d)) && o.dates.some((d) => /Dec 5/.test(d))); });
-A("emails are extracted", () => assert.ok(DOC.outline("reach me at priya@co.com please").emails.includes("priya@co.com")));
+A("emails are extracted", () => assert.ok(DOC.outline("reach me at dana@co.com please").emails.includes("dana@co.com")));
 A("URLs are extracted", () => assert.ok(DOC.outline("see https://example.com/report for details").urls.some((u) => /example\.com/.test(u))));
 A("money amounts are extracted (₹ and worded)", () => { const o = DOC.outline("budget is ₹50,000 or about 600 USD"); assert.ok(o.amounts.some((a) => /50,000/.test(a)) && o.amounts.some((a) => /USD/.test(a))); });
 A("entity lists are de-duplicated", () => assert.strictEqual(DOC.outline("mail a@b.com\nmail a@b.com\nmail a@b.com").emails.length, 1));

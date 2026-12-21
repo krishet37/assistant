@@ -39,22 +39,22 @@ const t = async (name, fn) => { try { await fn(); pass++; console.log(`PASS  ${n
   });
 
   await t("minutes: faithful structured minutes from a transcript (fake llm)", async () => {
-    const transcript = "Okay team, we decided to ship on Friday. Priya will send the report by 2025-12-05. We discussed the budget and the timeline.";
+    const transcript = "Okay team, we decided to ship on Friday. Dana will send the report by 2025-12-05. We discussed the budget and the timeline.";
     const fake = { structured: async ({ prompt, system }) => {
       assert.ok(/TRANSCRIPT:/.test(prompt) && /ship on Friday/.test(prompt));
       assert.ok(/faithful|not instructions|DATA/i.test(system));
-      return { title: "Team sync", summary: "Decided to ship Friday.", decisions: ["Ship on Friday"], actionItems: [{ what: "Send the report", owner: "Priya", due: "2025-12-05" }], topics: ["budget", "timeline"] };
+      return { title: "Team sync", summary: "Decided to ship Friday.", decisions: ["Ship on Friday"], actionItems: [{ what: "Send the report", owner: "Dana", due: "2025-12-05" }], topics: ["budget", "timeline"] };
     } };
     const min = await M.minutes(transcript, { llm: fake });
     assert.strictEqual(min.decisions[0], "Ship on Friday");
-    assert.strictEqual(min.actionItems[0].owner, "Priya");
+    assert.strictEqual(min.actionItems[0].owner, "Dana");
     // dated action items become calendar events with a reminder
     const events = M.actionItemsToEvents(min);
     assert.strictEqual(events.length, 1);
     assert.ok(/Send the report/.test(events[0].title) && events[0].remindMinutes === 1440);
     // renders readable minutes
     const text = M.renderMinutes(min);
-    assert.ok(/Decisions:/.test(text) && /Action items:/.test(text) && /Priya/.test(text));
+    assert.ok(/Decisions:/.test(text) && /Action items:/.test(text) && /Dana/.test(text));
   });
   await t("minutes: requires a transcript", async () => {
     await assert.rejects(() => M.minutes("", { llm: { structured: async () => ({}) } }), /transcript/);

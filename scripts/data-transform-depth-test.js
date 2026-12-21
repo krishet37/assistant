@@ -28,7 +28,7 @@ T("computeColumn surfaces a bad expression", () => assert.ok(/bad expression/.te
 T("computeColumn needs name and expr", () => assert.ok(X.computeColumn([], { name: "c" }).error));
 
 // ── split / merge / rename ───────────────────────────────────────────────────
-T("splitColumn splits into named columns", () => { const r = X.splitColumn([{ full: "Priya Sharma" }], { col: "full", sep: " ", into: ["first", "last"] }); assert.deepStrictEqual([r.rows[0].first, r.rows[0].last], ["Priya", "Sharma"]); });
+T("splitColumn splits into named columns", () => { const r = X.splitColumn([{ full: "Dana Rivers" }], { col: "full", sep: " ", into: ["first", "last"] }); assert.deepStrictEqual([r.rows[0].first, r.rows[0].last], ["Dana", "Rivers"]); });
 T("splitColumn auto-names when into is omitted", () => { const r = X.splitColumn([{ x: "a,b" }], { col: "x" }); assert.ok("x_1" in r.rows[0] && "x_2" in r.rows[0]); });
 T("mergeColumns joins and drops sources by default", () => { const r = X.mergeColumns([{ a: "x", b: "y" }], { cols: ["a", "b"], into: "c", sep: "-" }); assert.strictEqual(r.rows[0].c, "x-y"); assert.ok(!("a" in r.rows[0])); });
 T("mergeColumns keeps sources with keep:true", () => { const r = X.mergeColumns([{ a: "x", b: "y" }], { cols: ["a", "b"], into: "c", keep: true }); assert.ok("a" in r.rows[0] && "c" in r.rows[0]); });

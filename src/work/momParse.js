@@ -102,7 +102,7 @@ function title(text) {
   return null;
 }
 
-// "share ... with Deepa", "send to Pranjal", "submit to Walmart"
+// "share ... with Casey", "send to Devon", "submit to Acme"
 function owedToFrom(what) {
   const str = String(what);
   const v = str.search(/\b(?:share|send|submit|hand ?over|provide|forward|e-?mail|mail|present|circulate|report)\b/i);

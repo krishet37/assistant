@@ -11,7 +11,7 @@ const T = (name, fn) => { try { fn(); pass++; } catch (e) { fail++; console.log(
 const has = (r, type) => r.report.some((x) => x.type === type);
 
 // ── per-type detection ───────────────────────────────────────────────────────
-T("an email is replaced with [EMAIL]", () => { const r = R.redact("ping me at priya@co.com"); assert.ok(/\[EMAIL\]/.test(r.redacted) && !/priya@co\.com/.test(r.redacted)); });
+T("an email is replaced with [EMAIL]", () => { const r = R.redact("ping me at dana@co.com"); assert.ok(/\[EMAIL\]/.test(r.redacted) && !/dana@co\.com/.test(r.redacted)); });
 T("an SSN is replaced with [SSN]", () => { const r = R.redact("SSN 123-45-6789"); assert.ok(/\[SSN\]/.test(r.redacted)); });
 T("an IPv4 is replaced with [IP]", () => { const r = R.redact("from 192.168.1.1 today"); assert.ok(/\[IP\]/.test(r.redacted)); });
 T("a Luhn-valid card is replaced with [CARD]", () => { const r = R.redact("card 4111 1111 1111 1111"); assert.ok(/\[CARD\]/.test(r.redacted) && has(r, "card")); });

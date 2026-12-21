@@ -14,7 +14,7 @@ let pass = 0, fail = 0;
 const T = (name, fn) => { try { fn(); pass++; } catch (e) { fail++; console.log("FAIL ", name, "\n      ", String((e && e.message) || e).split("\n")[0]); } };
 
 // ── save ─────────────────────────────────────────────────────────────────────
-T("save stores a snippet and reports its size", () => { const r = S.save("sig", "Best,\nMadhav"); assert.ok(r.ok && r.chars === "Best,\nMadhav".length); });
+T("save stores a snippet and reports its size", () => { const r = S.save("sig", "Best,\nAlex"); assert.ok(r.ok && r.chars === "Best,\nAlex".length); });
 T("save requires a name", () => assert.ok(/name is required/.test(S.save("", "x").error)));
 T("save requires text", () => assert.ok(/text is required/.test(S.save("empty", "").error)));
 T("save is case-insensitive on the key (overwrite)", () => { S.save("Addr", "v1"); S.save("addr", "v2"); assert.strictEqual(S.get("ADDR").text, "v2"); });

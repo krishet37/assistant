@@ -72,7 +72,7 @@ function normalize(r = {}) {
   };
 }
 
-// "From: Deepa <deepa@co.com>" / "To: a@x.com; Amit" -> [{ name, email }]
+// "From: Casey <casey@co.com>" / "To: a@x.com; Lee" -> [{ name, email }]
 function parseAddrs(s) {
   return String(s || "").split(/[;,]/).map((x) => x.trim()).filter(Boolean).map((x) => {
     const m = x.match(/^"?([^"<]*)"?\s*<([^>]+)>$/);

@@ -28,7 +28,7 @@ A("minutes names the schema", async () => { const { llm, cap } = capLlm({ summar
 T("undated action items are skipped", () => { const ev = M.actionItemsToEvents({ actionItems: [{ what: "do thing" }, { what: "dated", due: "2026-12-20" }] }); assert.strictEqual(ev.length, 1); });
 T("a date-only due is an all-day event", () => { const ev = M.actionItemsToEvents({ actionItems: [{ what: "x", due: "2026-12-20" }] }); assert.strictEqual(ev[0].allDay, true); });
 T("a timestamped due is NOT all-day", () => { const ev = M.actionItemsToEvents({ actionItems: [{ what: "x", due: "2026-12-20T15:00:00" }] }); assert.strictEqual(ev[0].allDay, false); });
-T("the owner is folded into the event title", () => { const ev = M.actionItemsToEvents({ actionItems: [{ what: "file report", owner: "Priya", due: "2026-12-20" }] }); assert.ok(/file report \(Priya\)/.test(ev[0].title)); });
+T("the owner is folded into the event title", () => { const ev = M.actionItemsToEvents({ actionItems: [{ what: "file report", owner: "Dana", due: "2026-12-20" }] }); assert.ok(/file report \(Dana\)/.test(ev[0].title)); });
 T("remindMinutes defaults to a day", () => { const ev = M.actionItemsToEvents({ actionItems: [{ what: "x", due: "2026-12-20" }] }); assert.strictEqual(ev[0].remindMinutes, 1440); });
 T("remindMinutes can be overridden", () => { const ev = M.actionItemsToEvents({ actionItems: [{ what: "x", due: "2026-12-20" }] }, { remindMinutes: 60 }); assert.strictEqual(ev[0].remindMinutes, 60); });
 T("no action items yields no events", () => assert.deepStrictEqual(M.actionItemsToEvents({}), []));
@@ -37,7 +37,7 @@ T("the event start is the due date", () => { const ev = M.actionItemsToEvents({ 
 // ── renderMinutes ────────────────────────────────────────────────────────────
 T("renderMinutes handles an empty object", () => assert.ok(/Meeting minutes/.test(M.renderMinutes({}))));
 T("renderMinutes lists decisions", () => { const out = M.renderMinutes({ decisions: ["ship Friday"] }); assert.ok(/Decisions:/.test(out) && /- ship Friday/.test(out)); });
-T("renderMinutes formats an action item with owner and due", () => { const out = M.renderMinutes({ actionItems: [{ what: "send deck", owner: "Rahul", due: "2026-12-20" }] }); assert.ok(/send deck — Rahul \(due 2026-12-20\)/.test(out)); });
+T("renderMinutes formats an action item with owner and due", () => { const out = M.renderMinutes({ actionItems: [{ what: "send deck", owner: "Morgan", due: "2026-12-20" }] }); assert.ok(/send deck — Morgan \(due 2026-12-20\)/.test(out)); });
 T("renderMinutes joins topics on one line", () => { const out = M.renderMinutes({ topics: ["budget", "hiring"] }); assert.ok(/Topics: budget, hiring/.test(out)); });
 T("renderMinutes uses a custom title and summary", () => { const out = M.renderMinutes({ title: "Q4 Planning", summary: "We planned Q4." }); assert.ok(out.startsWith("Q4 Planning") && /We planned Q4\./.test(out)); });
 

@@ -34,29 +34,29 @@ T("merge is a weighted average of means", () => { const m = VP.merge(mk(0, 0, 12
 T("same voice → same speaker key", () => { const dz = VP.createDiarizer({ owner: null }); const a = dz.assign(A); const a2 = dz.assign(A2); assert.strictEqual(a.key, a2.key); });
 T("different voices → different keys", () => { const dz = VP.createDiarizer({ owner: null }); assert.notStrictEqual(dz.assign(A).key, dz.assign(B).key); });
 T("three distinct voices → three speakers", () => { const dz = VP.createDiarizer({ owner: null }); dz.assign(A); dz.assign(B); dz.assign(C); assert.strictEqual(dz.speakers().length, 3); });
-T("no owner enrolled → never labels anyone 'me'", () => { const dz = VP.createDiarizer({ owner: null, meName: "Madhav" }); assert.strictEqual(dz.assign(A).isMe, false); assert.strictEqual(dz.hasOwner, false); });
+T("no owner enrolled → never labels anyone 'me'", () => { const dz = VP.createDiarizer({ owner: null, meName: "Alex" }); assert.strictEqual(dz.assign(A).isMe, false); assert.strictEqual(dz.hasOwner, false); });
 T("unnamed voices are Speaker A, B, …", () => { const dz = VP.createDiarizer({ owner: null }); assert.strictEqual(dz.assign(A).label, "Speaker A"); assert.strictEqual(dz.assign(B).label, "Speaker B"); });
 
 // ── diarizer: the strict 'me' rule ───────────────────────────────────────────
-T("owner enrolled → their voice is 'me'", () => { const dz = VP.createDiarizer({ owner: { print: A, accept: 1.0 }, meName: "Madhav" }); const r = dz.assign(A2); assert.ok(r.isMe && r.label === "Madhav"); });
-T("a different voice is NOT me even with an owner", () => { const dz = VP.createDiarizer({ owner: { print: A, accept: 1.0 }, meName: "Madhav" }); assert.strictEqual(dz.assign(B).isMe, false); });
-T("me only when clearly closer to my voice than to anyone else", () => { const dz = VP.createDiarizer({ owner: { print: A, accept: 1.0 }, meName: "Madhav" }); dz.assign(B); assert.ok(dz.assign(A2).isMe); });
+T("owner enrolled → their voice is 'me'", () => { const dz = VP.createDiarizer({ owner: { print: A, accept: 1.0 }, meName: "Alex" }); const r = dz.assign(A2); assert.ok(r.isMe && r.label === "Alex"); });
+T("a different voice is NOT me even with an owner", () => { const dz = VP.createDiarizer({ owner: { print: A, accept: 1.0 }, meName: "Alex" }); assert.strictEqual(dz.assign(B).isMe, false); });
+T("me only when clearly closer to my voice than to anyone else", () => { const dz = VP.createDiarizer({ owner: { print: A, accept: 1.0 }, meName: "Alex" }); dz.assign(B); assert.ok(dz.assign(A2).isMe); });
 
 // ── diarizer: rename / introduce / join ──────────────────────────────────────
-T("rename a speaker", () => { const dz = VP.createDiarizer({ owner: null }); const k = dz.assign(A).key; const r = dz.rename(k, "Priya"); assert.ok(r.ok && dz.labelOf(k) === "Priya"); });
+T("rename a speaker", () => { const dz = VP.createDiarizer({ owner: null }); const k = dz.assign(A).key; const r = dz.rename(k, "Dana"); assert.ok(r.ok && dz.labelOf(k) === "Dana"); });
 T("rename unknown speaker → error", () => { const dz = VP.createDiarizer({ owner: null }); assert.ok(dz.rename("nope", "X").error); });
-T("introduce names that one speaker", () => { const dz = VP.createDiarizer({ owner: null }); const k = dz.assign(A).key; const r = dz.introduce(k, "Rahul"); assert.ok(r.ok && dz.labelOf(k) === "Rahul"); });
-T("introduce never renames 'me'", () => { const dz = VP.createDiarizer({ owner: { print: A, accept: 1 }, meName: "Madhav" }); assert.ok(dz.introduce("me", "X").error); });
-T("introduce an already-named speaker → error", () => { const dz = VP.createDiarizer({ owner: null }); const k = dz.assign(A).key; dz.rename(k, "Priya"); assert.ok(dz.introduce(k, "Rahul").error); });
-T("same name on two groups joins them (a split person)", () => { const dz = VP.createDiarizer({ owner: null }); const k1 = dz.assign(A).key; const k2 = dz.assign(B).key; dz.rename(k1, "Priya"); const r = dz.rename(k2, "Priya"); assert.ok(r.joined); assert.strictEqual(dz.speakers().length, 1); });
-T("after a join, the old key resolves to the kept speaker", () => { const dz = VP.createDiarizer({ owner: null }); const k1 = dz.assign(A).key; const k2 = dz.assign(B).key; dz.rename(k1, "Priya"); dz.rename(k2, "Priya"); assert.strictEqual(dz.labelOf(k2), "Priya"); });
+T("introduce names that one speaker", () => { const dz = VP.createDiarizer({ owner: null }); const k = dz.assign(A).key; const r = dz.introduce(k, "Morgan"); assert.ok(r.ok && dz.labelOf(k) === "Morgan"); });
+T("introduce never renames 'me'", () => { const dz = VP.createDiarizer({ owner: { print: A, accept: 1 }, meName: "Alex" }); assert.ok(dz.introduce("me", "X").error); });
+T("introduce an already-named speaker → error", () => { const dz = VP.createDiarizer({ owner: null }); const k = dz.assign(A).key; dz.rename(k, "Dana"); assert.ok(dz.introduce(k, "Morgan").error); });
+T("same name on two groups joins them (a split person)", () => { const dz = VP.createDiarizer({ owner: null }); const k1 = dz.assign(A).key; const k2 = dz.assign(B).key; dz.rename(k1, "Dana"); const r = dz.rename(k2, "Dana"); assert.ok(r.joined); assert.strictEqual(dz.speakers().length, 1); });
+T("after a join, the old key resolves to the kept speaker", () => { const dz = VP.createDiarizer({ owner: null }); const k1 = dz.assign(A).key; const k2 = dz.assign(B).key; dz.rename(k1, "Dana"); dz.rename(k2, "Dana"); assert.strictEqual(dz.labelOf(k2), "Dana"); });
 T("finalize relabels an item to the nearest final speaker", () => { const dz = VP.createDiarizer({ owner: null }); dz.assign(A); dz.assign(B); const fin = dz.finalize([{ print: A2 }]); assert.ok(fin[0].who && fin[0].who.label === "Speaker A"); });
 
 // ── parseSegments / attribute ────────────────────────────────────────────────
 T("parseSegments reads whisper timestamps", () => assert.deepStrictEqual(VP.parseSegments("[00:00:01.240 --> 00:00:03.900]  Hello").slice(0, 1), [{ t0: 1.24, t1: 3.9, text: "Hello" }]));
 T("parseSegments handles comma decimals + ignores junk", () => { const s = VP.parseSegments("noise\n[0:00:00,500 --> 0:00:02,000] Hi\nmore noise"); assert.strictEqual(s.length, 1); assert.strictEqual(s[0].text, "Hi"); });
-T("attribute gives a segment the overlapping turn's speaker", () => { const turns = [{ startSec: 0, endSec: 2, who: { key: "s1", label: "Priya" } }, { startSec: 2, endSec: 4, who: { key: "s2", label: "Rahul" } }]; const lines = VP.attribute([{ t0: 2.1, t1: 3.5, text: "pricing" }], turns); assert.strictEqual(lines[0].who.label, "Rahul"); });
-T("attribute merges consecutive same-speaker segments", () => { const turns = [{ startSec: 0, endSec: 5, who: { key: "s1", label: "Priya" } }]; const lines = VP.attribute([{ t0: 0, t1: 1, text: "one" }, { t0: 1, t1: 2, text: "two" }], turns); assert.strictEqual(lines.length, 1); assert.strictEqual(lines[0].text, "one two"); });
+T("attribute gives a segment the overlapping turn's speaker", () => { const turns = [{ startSec: 0, endSec: 2, who: { key: "s1", label: "Dana" } }, { startSec: 2, endSec: 4, who: { key: "s2", label: "Morgan" } }]; const lines = VP.attribute([{ t0: 2.1, t1: 3.5, text: "pricing" }], turns); assert.strictEqual(lines[0].who.label, "Morgan"); });
+T("attribute merges consecutive same-speaker segments", () => { const turns = [{ startSec: 0, endSec: 5, who: { key: "s1", label: "Dana" } }]; const lines = VP.attribute([{ t0: 0, t1: 1, text: "one" }, { t0: 1, t1: 2, text: "two" }], turns); assert.strictEqual(lines.length, 1); assert.strictEqual(lines[0].text, "one two"); });
 
 // ── signal path (synthetic audio) + enrol gating ─────────────────────────────
 T("embed produces a 12-dim voiceprint from real audio", () => { const p = VP.embed(VP.frames(tone(150, 1))); assert.ok(p && p.mu.length === 12); });

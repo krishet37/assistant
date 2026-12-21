@@ -8,7 +8,7 @@
 //   • tells VOICES apart (src/desktop/voiceprint): in a room, the one microphone
 //     hears everyone — only audio that sounds like YOUR enrolled voice is labelled
 //     you; the others are "Speaker A/B/…", people on the call "Caller A/B/…".
-//     An introduction ("I'm Priya") names that speaker only, never a whole channel.
+//     An introduction ("I'm Dana") names that speaker only, never a whole channel.
 //     At Stop every line is re-judged against the finished voice profiles.
 //     (FRIDAY_DIARIZE=0 turns this off and restores "<your name>:" / "Them:".)
 //   • drops your mic's copy of the call when you're on speakers (the mic hears
@@ -77,8 +77,8 @@ function createMerger({ commit, holdMs = 12000, now = () => Date.now() }) {
   return { add, flush: () => flush(true), tick: () => flush(false), size: () => pending.length };
 }
 
-// "Myself Madhav", "I am Madhav", "my name is Madhav", "this is Rahul",
-// "main Madhav hoon", "mera naam Madhav hai" -> "Madhav". Labels follow the
+// "Myself Alex", "I am Alex", "my name is Alex", "this is Morgan",
+// "main Alex hoon", "mera naam Alex hai" -> "Alex". Labels follow the
 // audio channel (this PC's mic vs the call), so when someone introduces
 // themselves, that name is used for their channel from then on.
 const NOT_NAMES = new Set(("going here back sure fine okay ok sorry not just also there calling speaking ready good done new the a on in at with from trying working friday " +
@@ -139,7 +139,7 @@ function createCallTranscriber({ dir, onText, onState = () => {}, meName = "Me",
         if (text) {
           // fallback (voices off, or too little speech to judge): label by channel.
           // With voices on, an introduction never renames the whole mic — that's how
-          // one "I'm Rahul" used to turn everyone in the room, you included, into Rahul.
+          // one "I'm Morgan" used to turn everyone in the room, you included, into Morgan.
           const intro = selfIntro(text);
           if (intro && !(diarize && job.channel === "me")) names[job.channel] = intro;
           // with voices on, the mic is never assumed to be you: no voiceprint → "Room"
@@ -199,7 +199,7 @@ function createCallTranscriber({ dir, onText, onState = () => {}, meName = "Me",
     pending: () => queue.length + merger.size(),
     // who was in the meeting: { room: [...], call: [...] } with labels and turn counts
     speakers: () => ({ room: dz.me.speakers(), call: dz.them.speakers(), knowsYourVoice: !!me }),
-    // "Speaker B is Priya" — during or after the meeting; the same name twice joins them
+    // "Speaker B is Dana" — during or after the meeting; the same name twice joins them
     rename(from, to) { const a = dz.me.rename(from, to); if (!a.error) return a; const b = dz.them.rename(from, to); return b.error ? a : b; },
     // "Speaker B was me": the lines become yours and your voice is learned for next time
     claimAsMe(label) {

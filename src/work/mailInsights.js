@@ -46,7 +46,7 @@ function meMatcher(me) {
 }
 
 // The names a mail could greet you by: full name, first name, aliases, and the
-// first part of your address (asha.rao@ -> "asha").
+// first part of your address (reese.lin@ -> "reese").
 function myNames(me = {}, cacheMe) {
   const out = new Set();
   const add = (s) => { const v = String(s || "").toLowerCase().trim(); if (v.length >= 2) out.add(v); };

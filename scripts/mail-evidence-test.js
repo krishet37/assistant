@@ -8,7 +8,7 @@ const path = require("path");
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "mail-evidence-"));
 process.env.FRIDAY_DATA_DIR = TMP; process.env.SERGIO_DATA_DIR = TMP;
 process.env.FRIDAY_RECORDS_FILE = path.join(TMP, "followups.json"); process.env.SERGIO_RECORDS_FILE = path.join(TMP, "followups.json");
-process.env.FRIDAY_ME_NAME = "Madhav";
+process.env.FRIDAY_ME_NAME = "Alex";
 process.env.FRIDAY_MAIL_CACHE = path.join(TMP, "mail", "cache.json");
 const ME = require("../src/work/mailEvidence");
 const records = require("../src/work/records");
@@ -17,22 +17,22 @@ let pass = 0, fail = 0;
 async function t(name, fn) { try { await fn(); pass++; console.log("PASS ", name); } catch (e) { fail++; console.log("FAIL ", name, "\n     ", String(e && e.stack || e).split("\n").slice(0, 3).join("\n      ")); } }
 
 const saved = records.saveMeeting({ title: "Launch sync", summary: "", attendees: [], notifications: [], followUps: [], decisions: [], actionItems: [
-  { what: "Share the vendor contract", owner: "Priya Shah", owedTo: "Madhav" },
-  { what: "Send the revised pricing deck", owner: "Madhav", owedTo: "Priya Shah" },
-  { what: "Book the venue for the offsite", owner: "Rahul", owedTo: "Madhav" },
-  { what: "Draft the launch FAQ", owner: "Speaker B", owedTo: "Madhav" },
-  { what: "Confirm the budget numbers", owner: "Neha", owedTo: "Madhav" },
+  { what: "Share the vendor contract", owner: "Dana Brooks", owedTo: "Alex" },
+  { what: "Send the revised pricing deck", owner: "Alex", owedTo: "Dana Brooks" },
+  { what: "Book the venue for the offsite", owner: "Morgan", owedTo: "Alex" },
+  { what: "Draft the launch FAQ", owner: "Speaker B", owedTo: "Alex" },
+  { what: "Confirm the budget numbers", owner: "Robin", owedTo: "Alex" },
 ] }, { source: "test" });
 const fus = () => records.listFollowUps({ status: "open" }).filter((f) => f.sourceId === saved.record.id);
 const later = new Date(Date.now() + 3600000).toISOString(), before = new Date(Date.now() - 5 * 86400000).toISOString();
 const cache = {
   inbox: [
-    { id: "m1", subject: "Vendor contract", fromName: "Shah, Priya", from: "priya.shah@example.com", at: later, body: "Hi Madhav, please find the signed contract attached." },
-    { id: "m2", subject: "Venue options", fromName: "Rahul Verma", from: "rahul@example.com", at: later, body: "Still looking at venues, will confirm next week." }, // no delivery cue
-    { id: "m3", subject: "Budget numbers attached", fromName: "Neha Rao", from: "neha@example.com", at: before, body: "PFA the budget" }, // before the meeting
+    { id: "m1", subject: "Vendor contract", fromName: "Brooks, Dana", from: "dana.brooks@example.com", at: later, body: "Hi Alex, please find the signed contract attached." },
+    { id: "m2", subject: "Venue options", fromName: "Morgan Hayes", from: "morgan@example.com", at: later, body: "Still looking at venues, will confirm next week." }, // no delivery cue
+    { id: "m3", subject: "Budget numbers attached", fromName: "Robin Lin", from: "robin@example.com", at: before, body: "PFA the budget" }, // before the meeting
     { id: "m4", subject: "Launch FAQ attached", fromName: "Arjun", from: "arjun@example.com", at: later, body: "Here is the FAQ draft." }, // Speaker B unknown → never matched
   ],
-  sent: [{ id: "s1", subject: "Revised pricing deck", to: [{ name: "Priya Shah", email: "priya.shah@example.com" }], at: later, body: "Hi Priya, attaching the revised deck as promised." }],
+  sent: [{ id: "s1", subject: "Revised pricing deck", to: [{ name: "Dana Brooks", email: "dana.brooks@example.com" }], at: later, body: "Hi Dana, attaching the revised deck as promised." }],
   calendar: [],
 };
 
@@ -40,19 +40,19 @@ const cache = {
   await t("theirs: the right person, after the meeting, on-topic, with a delivery cue → suggested", () => {
     const m = ME.match(fus(), cache);
     const c = m.find((x) => /vendor contract/i.test(x.what));
-    assert.ok(c && c.mail.id === "m1" && /Priya Shah wrote "Vendor contract"/.test(c.why), JSON.stringify(m));
+    assert.ok(c && c.mail.id === "m1" && /Dana Brooks wrote "Vendor contract"/.test(c.why), JSON.stringify(m));
   });
 
   await t("mine: your sent mail to them counts too", () => {
     const d = ME.match(fus(), cache).find((x) => /pricing deck/i.test(x.what));
-    assert.ok(d && d.mail.id === "s1" && /you wrote to Priya Shah/.test(d.why));
+    assert.ok(d && d.mail.id === "s1" && /you wrote to Dana Brooks/.test(d.why));
   });
 
   await t("not evidence: no delivery cue, a mail from before the meeting, an unnamed voice, someone else", () => {
     const ids = ME.match(fus(), cache).map((x) => x.what);
     assert.deepStrictEqual(ids.sort(), ["Send the revised pricing deck", "Share the vendor contract"]);
-    assert.strictEqual(ME.personMatches("Priya Shah", { fromName: "Priyanka Rao", from: "priyanka@x.com" }, "in"), false, "whole names only");
-    assert.strictEqual(ME.personMatches("Priya Shah", { fromName: "", from: "priya.shah@x.com" }, "in"), true, "the address is enough");
+    assert.strictEqual(ME.personMatches("Dana Brooks", { fromName: "Priyanka Lin", from: "priyanka@x.com" }, "in"), false, "whole names only");
+    assert.strictEqual(ME.personMatches("Dana Brooks", { fromName: "", from: "dana.brooks@x.com" }, "in"), true, "the address is enough");
   });
 
   const app = path.join(__dirname, "../src/friday/appApi.js");

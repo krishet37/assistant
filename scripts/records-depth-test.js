@@ -34,9 +34,9 @@ T("'done' timeline → timelineKind done", () => assert.strictEqual(R.normalizeD
 
 // ── addFollowUp + direction ──────────────────────────────────────────────────
 T("a follow-up needs a 'what'", () => assert.ok(R.addFollowUp({ what: "  " }).error));
-T("direction mine → owner 'me', counterpart is the other person", () => { const f = R.addFollowUp({ direction: "mine", who: "Priya", what: "send the deck" }).followUp; assert.strictEqual(f.owner, "me"); assert.strictEqual(f.counterpart, "Priya"); });
-T("direction theirs → owner is them, counterpart 'me'", () => { const f = R.addFollowUp({ direction: "theirs", who: "Rahul", what: "the invoice" }).followUp; assert.strictEqual(f.owner, "Rahul"); assert.strictEqual(f.counterpart, "me"); });
-T("the same open item for the same person isn't added twice", () => { R.addFollowUp({ direction: "mine", who: "Priya", what: "send deck" }); const r = R.addFollowUp({ direction: "mine", who: "Priya", what: "send deck" }); assert.ok(r.duplicate); });
+T("direction mine → owner 'me', counterpart is the other person", () => { const f = R.addFollowUp({ direction: "mine", who: "Dana", what: "send the deck" }).followUp; assert.strictEqual(f.owner, "me"); assert.strictEqual(f.counterpart, "Dana"); });
+T("direction theirs → owner is them, counterpart 'me'", () => { const f = R.addFollowUp({ direction: "theirs", who: "Morgan", what: "the invoice" }).followUp; assert.strictEqual(f.owner, "Morgan"); assert.strictEqual(f.counterpart, "me"); });
+T("the same open item for the same person isn't added twice", () => { R.addFollowUp({ direction: "mine", who: "Dana", what: "send deck" }); const r = R.addFollowUp({ direction: "mine", who: "Dana", what: "send deck" }); assert.ok(r.duplicate); });
 
 // ── listFollowUps bucketing (now injected) ───────────────────────────────────
 T("a past due date buckets as overdue", () => { R.addFollowUp({ what: "a", due: "2026-12-10" }); assert.strictEqual(R.listFollowUps({ now: NOW })[0].when, "overdue"); });
@@ -55,7 +55,7 @@ T("snoozing hides an item until its date; unsnooze shows it again", () => { cons
 T("snoozing to a past date is refused", () => { const f = R.addFollowUp({ what: "x" }).followUp; assert.ok(R.snooze(f.id, "2020-01-01", { today: "2026-12-17" }).error); });
 
 // ── whoOwesWhom ──────────────────────────────────────────────────────────────
-T("whoOwesWhom groups each side per person; others go to 'between'", () => { R.addFollowUp({ direction: "mine", who: "Priya", what: "deck" }); R.addFollowUp({ direction: "theirs", who: "Priya", what: "numbers" }); R.addFollowUp({ direction: "others", who: "A", what: "A owes B" }); const w = R.whoOwesWhom({ now: NOW }); const p = w.people.find((x) => x.name === "Priya"); assert.ok(p.iOwe.length === 1 && p.theyOwe.length === 1); assert.strictEqual(w.between.length, 1); });
+T("whoOwesWhom groups each side per person; others go to 'between'", () => { R.addFollowUp({ direction: "mine", who: "Dana", what: "deck" }); R.addFollowUp({ direction: "theirs", who: "Dana", what: "numbers" }); R.addFollowUp({ direction: "others", who: "A", what: "A owes B" }); const w = R.whoOwesWhom({ now: NOW }); const p = w.people.find((x) => x.name === "Dana"); assert.ok(p.iOwe.length === 1 && p.theyOwe.length === 1); assert.strictEqual(w.between.length, 1); });
 
 // ── syncMail ─────────────────────────────────────────────────────────────────
 T("syncMail adds owed as mine and waiting as theirs", () => { const r = R.syncMail({ owed: [{ key: "k1", what: "reply A", who: "Boss", subject: "A" }], waiting: [{ key: "k2", what: "reply B", who: "Dev", subject: "B" }] }); assert.strictEqual(r.added, 2); const l = R.listFollowUps({ now: NOW }); assert.ok(l.some((f) => f.key === "k1" && f.direction === "mine")); assert.ok(l.some((f) => f.key === "k2" && f.direction === "theirs")); });
@@ -66,7 +66,7 @@ T("a seen thread no longer owed is auto-closed (you replied in Outlook)", () => 
 T("re-importing a tracker row updates it instead of adding a copy", () => { const row = { key: "mob|m|ship", team: "MOB", theme: "m", what: "ship it", direction: "mine", owner: "me", timeline: null, note: "wip" }; R.upsertTracker([row]); const r = R.upsertTracker([{ ...row, note: "done soon", due: "2026-12-20" }]); assert.strictEqual(r.added, 0); assert.ok(r.updated >= 1); });
 
 // ── editFollowUp ─────────────────────────────────────────────────────────────
-T("editFollowUp fixes direction/who/what/due by hand", () => { const f = R.addFollowUp({ direction: "mine", who: "X", what: "wrong" }).followUp; const e = R.editFollowUp(f.id, { direction: "theirs", who: "Priya", what: "right", due: "2026-12-20" }).followUp; assert.strictEqual(e.direction, "theirs"); assert.strictEqual(e.owner, "Priya"); assert.strictEqual(e.what, "right"); assert.strictEqual(e.due, "2026-12-20"); });
+T("editFollowUp fixes direction/who/what/due by hand", () => { const f = R.addFollowUp({ direction: "mine", who: "X", what: "wrong" }).followUp; const e = R.editFollowUp(f.id, { direction: "theirs", who: "Dana", what: "right", due: "2026-12-20" }).followUp; assert.strictEqual(e.direction, "theirs"); assert.strictEqual(e.owner, "Dana"); assert.strictEqual(e.what, "right"); assert.strictEqual(e.due, "2026-12-20"); });
 
 // ── trash lifecycle ──────────────────────────────────────────────────────────
 T("trashing a meeting removes its items; restore brings them back", () => { const rec = R.addFollowUp({ what: "note item" }).record; R.trashRecord(rec.id); assert.ok(!R.listFollowUps({ now: NOW }).some((f) => f.sourceId === rec.id)); R.restoreRecord(rec.id); assert.ok(R.listFollowUps({ now: NOW }).some((f) => f.sourceId === rec.id)); });

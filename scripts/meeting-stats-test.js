@@ -7,59 +7,59 @@ const path = require("path");
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "meeting-stats-"));
 process.env.FRIDAY_DATA_DIR = TMP; process.env.SERGIO_DATA_DIR = TMP;
-process.env.FRIDAY_ME_NAME = "Madhav";
+process.env.FRIDAY_ME_NAME = "Alex";
 const MS = require("../src/work/meetingStats");
 
 let pass = 0, fail = 0;
 async function t(name, fn) { try { await fn(); pass++; console.log("PASS ", name); } catch (e) { fail++; console.log("FAIL ", name, "\n     ", String(e && e.stack || e).split("\n").slice(0, 3).join("\n      ")); } }
 
 const T = [
-  "Priya: Thanks for joining. Madhav, can you send the revised pricing deck?",
+  "Dana: Thanks for joining. Alex, can you send the revised pricing deck?",
   "Speaker B: I think we should also check the vendor terms first",
-  "Priya: Agreed. Rahul, did you book the venue?",
+  "Dana: Agreed. Morgan, did you book the venue?",
   "Speaker B: Yes, booked for the 18th.",
-  "Madhav: I'll send the deck tomorrow.",
-  "Priya: Great. And Madhav, when will you share the beta build?",
-  "Priya: Also the FAQ needs a review",
+  "Alex: I'll send the deck tomorrow.",
+  "Dana: Great. And Alex, when will you share the beta build?",
+  "Dana: Also the FAQ needs a review",
   "Speaker B: I can take the FAQ.",
   "Speaker B: Do you know if legal signed off?",
-  "Madhav: Not yet, I'll chase them.",
-  "Priya: Will you send me the notes?",
+  "Alex: Not yet, I'll chase them.",
+  "Dana: Will you send me the notes?",
   "",
 ].join("\n");
 
 (async () => {
   await t("parseLines: 'Name: text' lines; times like 10:30 aren't speakers; wrapped lines join the previous", () => {
-    const l = MS.parseLines("Priya: We meet at\n10: 30 is fine?\nRahul: ok\ncontinued here");
-    assert.deepStrictEqual(l.map((x) => x.speaker), ["Priya", "Rahul"]);
+    const l = MS.parseLines("Dana: We meet at\n10: 30 is fine?\nMorgan: ok\ncontinued here");
+    assert.deepStrictEqual(l.map((x) => x.speaker), ["Dana", "Morgan"]);
     assert.ok(/10: 30 is fine/.test(l[0].text) && /ok continued here/.test(l[1].text));
   });
 
   await t("stats: each speaker's share of the words, turns and questions; you are found by name", () => {
-    const s = MS.stats(MS.parseLines(T), { meName: "Madhav" });
+    const s = MS.stats(MS.parseLines(T), { meName: "Alex" });
     assert.strictEqual(s.speakers, 3);
     const p = Object.fromEntries(s.people.map((x) => [x.speaker, x]));
-    assert.strictEqual(p.Priya.turns, 4); assert.strictEqual(p.Madhav.turns, 2); assert.ok(p.Madhav.isMe);
-    assert.ok(p.Priya.share > p.Madhav.share, JSON.stringify(s.people));
+    assert.strictEqual(p.Dana.turns, 4); assert.strictEqual(p.Alex.turns, 2); assert.ok(p.Alex.isMe);
+    assert.ok(p.Dana.share > p.Alex.share, JSON.stringify(s.people));
     assert.strictEqual(s.people.reduce((a, x) => a + x.share, 0) >= 99, true);
-    assert.strictEqual(p.Priya.questions, 4);
+    assert.strictEqual(p.Dana.questions, 4);
   });
 
   await t("unanswered: a question to you by name with no reply from you is caught; ones you answered are not", () => {
-    const u = MS.unanswered(MS.parseLines(T), { meName: "Madhav" });
+    const u = MS.unanswered(MS.parseLines(T), { meName: "Alex" });
     const qs = u.map((x) => x.question);
-    assert.ok(qs.includes("And Madhav, when will you share the beta build?"), JSON.stringify(u));
+    assert.ok(qs.includes("And Alex, when will you share the beta build?"), JSON.stringify(u));
     assert.ok(!qs.some((q) => /pricing deck/.test(q)), "answered two turns later ('I'll send the deck')");
-    assert.ok(!qs.some((q) => /did you book the venue/.test(q)), "asked of Rahul, and Rahul answered");
+    assert.ok(!qs.some((q) => /did you book the venue/.test(q)), "asked of Morgan, and Morgan answered");
     assert.ok(!qs.some((q) => /legal signed off/.test(q)), "you answered it");
     assert.ok(qs.includes("Will you send me the notes?"), "the last question, never answered");
   });
 
   await t("render: a short 'Who spoke' + 'Asked of you' block; a solo dictation has no 'Who spoke'", () => {
-    const r = MS.analyse(T, { meName: "Madhav" });
-    assert.ok(/^Who spoke: Priya \d+%, Speaker B \d+%, Madhav \d+%/.test(r.text), r.text);
-    assert.ok(/Asked of you, not answered — Priya: "And Madhav, when will you share the beta build\?"/.test(r.text));
-    assert.ok(!/Who spoke/.test(MS.analyse("Madhav: note to self, buy milk", { meName: "Madhav" }).text));
+    const r = MS.analyse(T, { meName: "Alex" });
+    assert.ok(/^Who spoke: Dana \d+%, Speaker B \d+%, Alex \d+%/.test(r.text), r.text);
+    assert.ok(/Asked of you, not answered — Dana: "And Alex, when will you share the beta build\?"/.test(r.text));
+    assert.ok(!/Who spoke/.test(MS.analyse("Alex: note to self, buy milk", { meName: "Alex" }).text));
   });
 
   const app = path.join(__dirname, "../src/friday/appApi.js");

@@ -4,9 +4,9 @@
 //   • others             (between other people — FYI)
 //
 // Set once in .env:
-//   FRIDAY_ME_NAME=Krish Shetty
-//   FRIDAY_ME_ALIASES=Krish,KS
-//   FRIDAY_ME_EMAILS=krish@company.com,krish@gmail.com
+//   FRIDAY_ME_NAME=Riley Blake
+//   FRIDAY_ME_ALIASES=Riley,KS
+//   FRIDAY_ME_EMAILS=riley@company.com,riley@gmail.com
 // or with the command  "i am <name>"  (saved to <data>/profile.json).
 // Your Outlook account's address is added automatically after a mail sync.
 
@@ -57,7 +57,7 @@ function isMe(who, env = process.env) {
   const names = [m.name, ...m.aliases].map(norm).filter(Boolean);
   if (!names.length) return false;
   if (names.includes(w)) return true;
-  // "Krish" matches "Krish Shetty" and vice versa — first names only, never a substring of another word
+  // "Riley" matches "Riley Blake" and vice versa — first names only, never a substring of another word
   const first = (s) => s.split(" ")[0];
   return names.some((n) => first(n) === first(w) && (n.split(" ").length === 1 || w.split(" ").length === 1 || n === w));
 }

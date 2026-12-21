@@ -30,13 +30,13 @@ function isQuestion(sentence) {
 
 const firstName = (s) => String(s || "").trim().split(/\s+/)[0].toLowerCase();
 
-// Who is a question aimed at? A leading vocative ("Priya, can you…") or an @name,
+// Who is a question aimed at? A leading vocative ("Dana, can you…") or an @name,
 // matched against the attendee list; "me"/"you" resolve to the user.
 function directedAt(sentence, attendees) {
   const s = String(sentence).trim();
   const at = s.match(/@([\p{L}]+)/u);
   const lead = s.match(/^([\p{L}]+)\s*,/u);
-  const trail = s.match(/,\s*([\p{L}]+)\s*\??$/u); // "…, Madhav?"
+  const trail = s.match(/,\s*([\p{L}]+)\s*\??$/u); // "…, Alex?"
   const cand = (at && at[1]) || (lead && lead[1]) || (trail && trail[1]) || null;
   if (!cand) return null;
   if (profile.isMe(cand)) return "me";

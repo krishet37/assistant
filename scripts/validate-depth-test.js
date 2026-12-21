@@ -29,9 +29,9 @@ T("a bad ISBN-10 checksum fails", () => assert.ok(!V.isbn("0306406153").valid));
 T("a bad ISBN-13 checksum fails", () => assert.ok(!V.isbn("9780306406158").valid));
 
 // ── email / url ──────────────────────────────────────────────────────────────
-T("a well-formed email passes", () => assert.ok(V.email("priya@co.com").valid));
+T("a well-formed email passes", () => assert.ok(V.email("dana@co.com").valid));
 T("a double-dot email fails", () => assert.ok(!V.email("a..b@co.com").valid));
-T("an email with no @ fails", () => assert.ok(!V.email("priya.co.com").valid));
+T("an email with no @ fails", () => assert.ok(!V.email("dana.co.com").valid));
 T("an https URL passes with its host", () => { const r = V.url("https://example.com/x"); assert.ok(r.valid && r.host === "example.com"); });
 T("an ftp URL is rejected (http/https only)", () => assert.ok(!V.url("ftp://example.com").valid));
 T("garbage is not a URL", () => assert.ok(!V.url("not a url").valid));

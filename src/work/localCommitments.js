@@ -1,10 +1,10 @@
 // Who owes what to whom — WITHOUT a model. When no AI model is set up (or you'd
 // rather not spend on one), a speaker-labelled transcript still yields the
 // commitments, by plain rules:
-//   • a promise:   "Rahul: I'll book the venue by Friday"        → Rahul owes it
+//   • a promise:   "Morgan: I'll book the venue by Friday"        → Morgan owes it
 //   • a yes to an ask:
-//       "Priya: Madhav, can you send the pricing deck?"
-//       "Madhav: Sure, tomorrow."                                → Madhav owes Priya
+//       "Dana: Alex, can you send the pricing deck?"
+//       "Alex: Sure, tomorrow."                                → Alex owes Dana
 //   • a promise right after someone's ask is owed TO the asker
 // Dates come from the same parser as everything else (src/work/dates).
 // It is deliberately conservative: a question back, a "no", "I think", "I'll be
@@ -43,7 +43,7 @@ const goodWhat = (w) => w && w.split(" ").length >= 2 && w.length <= 160 && !/^(
 
 const STOP = new Set("that this with have will would could should about there their them they your yours what when where which while from into just also then than been were does done make made take give need want know think tell said like okay yeah sure send share".split(" "));
 const keys = (t) => new Set((String(t).toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) || []).filter((w) => !STOP.has(w)));
-// "send me the notes" asked by Priya → "send Priya the notes"
+// "send me the notes" asked by Dana → "send Dana the notes"
 const meToAsker = (what, asker) => (asker && !/^(speaker|caller)\s/i.test(asker) ? what.replace(/\b(me|us)\b/gi, asker.split(/\s+/)[0]) : what);
 
 function namedIn(text, speakers) {

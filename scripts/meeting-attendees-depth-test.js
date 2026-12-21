@@ -5,7 +5,7 @@
 const assert = require("assert");
 const MA = require("../src/work/meetingAttendees");
 
-const notMe = { isMe: (x) => /\bmadhav\b/i.test(String(x)) };
+const notMe = { isMe: (x) => /\balex\b/i.test(String(x)) };
 const NOW = new Date("2026-12-14T11:00:00");
 const ev = (start, end, extra = {}) => ({ start, end, subject: "Sync", ...extra });
 
@@ -23,24 +23,24 @@ T("two live → the one closest to now", () => { const e = MA.currentEvent([ev("
 T("empty calendar → null", () => assert.strictEqual(MA.currentEvent([], NOW), null));
 
 // ── invitees ───────────────────────────────────────────────────────────────
-T("combines required/optional/organizer", () => { const p = MA.invitees({ required: "Priya Shah", optional: "Rahul", organizer: "Deepa" }, notMe); assert.deepStrictEqual(p.sort(), ["Deepa", "Priya Shah", "Rahul"]); });
-T("strips email in parentheses", () => assert.deepStrictEqual(MA.invitees({ required: "Rahul (rahul@x.com)" }, notMe), ["Rahul"]));
-T("Exchange 'Last, First' → 'First Last'", () => assert.deepStrictEqual(MA.invitees({ required: "Shah, Priya" }, notMe), ["Priya Shah"]));
-T("excludes me", () => assert.ok(!MA.invitees({ required: "Madhav Kumar; Priya" }, notMe).some((n) => /madhav/i.test(n))));
-T("dedupes repeats", () => assert.deepStrictEqual(MA.invitees({ required: "Priya; Priya", optional: "priya" }, notMe), ["Priya"]));
-T("excludes a conference room", () => assert.deepStrictEqual(MA.invitees({ required: "Conference Room A; Priya" }, notMe), ["Priya"]));
+T("combines required/optional/organizer", () => { const p = MA.invitees({ required: "Dana Brooks", optional: "Morgan", organizer: "Casey" }, notMe); assert.deepStrictEqual(p.sort(), ["Casey", "Dana Brooks", "Morgan"]); });
+T("strips email in parentheses", () => assert.deepStrictEqual(MA.invitees({ required: "Morgan (morgan@x.com)" }, notMe), ["Morgan"]));
+T("Exchange 'Last, First' → 'First Last'", () => assert.deepStrictEqual(MA.invitees({ required: "Brooks, Dana" }, notMe), ["Dana Brooks"]));
+T("excludes me", () => assert.ok(!MA.invitees({ required: "Alex Carter; Dana" }, notMe).some((n) => /alex/i.test(n))));
+T("dedupes repeats", () => assert.deepStrictEqual(MA.invitees({ required: "Dana; Dana", optional: "dana" }, notMe), ["Dana"]));
+T("excludes a conference room", () => assert.deepStrictEqual(MA.invitees({ required: "Conference Room A; Dana" }, notMe), ["Dana"]));
 T("no event → []", () => assert.deepStrictEqual(MA.invitees(null, notMe), []));
 
 // ── nameSpeakers (never guess between two) ──────────────────────────────────
-T("1 unnamed voice + 1 unheard invitee → auto-join", () => { const r = MA.nameSpeakers({ speakers: [{ label: "Speaker A", turns: 5 }, { label: "Priya", turns: 3 }], people: ["Priya", "Rahul"] }); assert.deepStrictEqual(r.auto, [{ from: "Speaker A", to: "Rahul", why: "the only other person invited who wasn't heard by name" }]); });
-T("2 unnamed voices → NO auto (ambiguous)", () => { const r = MA.nameSpeakers({ speakers: [{ label: "Speaker A", turns: 2 }, { label: "Speaker B", turns: 2 }], people: ["Rahul", "Deepa"] }); assert.deepStrictEqual(r.auto, []); });
-T("1 unnamed + 2 unheard → NO auto (ambiguous)", () => { const r = MA.nameSpeakers({ speakers: [{ label: "Speaker A", turns: 2 }], people: ["Rahul", "Deepa"] }); assert.deepStrictEqual(r.auto, []); });
-T("named voice matches invitee by first name → not unheard", () => { const r = MA.nameSpeakers({ speakers: [{ label: "Priya Shah", turns: 3 }], people: ["Priya Sharma"] }); assert.deepStrictEqual(r.unheard, []); });
-T("all voices named → no unnamed", () => { const r = MA.nameSpeakers({ speakers: [{ label: "Priya", turns: 3 }, { label: "Rahul", turns: 2 }], people: ["Priya", "Rahul"] }); assert.deepStrictEqual(r.unnamed, []); });
-T("an unnamed voice with 0 turns is ignored", () => { const r = MA.nameSpeakers({ speakers: [{ label: "Speaker A", turns: 0 }, { label: "Priya", turns: 3 }], people: ["Priya", "Rahul"] }); assert.deepStrictEqual(r.unnamed, []); });
+T("1 unnamed voice + 1 unheard invitee → auto-join", () => { const r = MA.nameSpeakers({ speakers: [{ label: "Speaker A", turns: 5 }, { label: "Dana", turns: 3 }], people: ["Dana", "Morgan"] }); assert.deepStrictEqual(r.auto, [{ from: "Speaker A", to: "Morgan", why: "the only other person invited who wasn't heard by name" }]); });
+T("2 unnamed voices → NO auto (ambiguous)", () => { const r = MA.nameSpeakers({ speakers: [{ label: "Speaker A", turns: 2 }, { label: "Speaker B", turns: 2 }], people: ["Morgan", "Casey"] }); assert.deepStrictEqual(r.auto, []); });
+T("1 unnamed + 2 unheard → NO auto (ambiguous)", () => { const r = MA.nameSpeakers({ speakers: [{ label: "Speaker A", turns: 2 }], people: ["Morgan", "Casey"] }); assert.deepStrictEqual(r.auto, []); });
+T("named voice matches invitee by first name → not unheard", () => { const r = MA.nameSpeakers({ speakers: [{ label: "Dana Brooks", turns: 3 }], people: ["Dana Rivers"] }); assert.deepStrictEqual(r.unheard, []); });
+T("all voices named → no unnamed", () => { const r = MA.nameSpeakers({ speakers: [{ label: "Dana", turns: 3 }, { label: "Morgan", turns: 2 }], people: ["Dana", "Morgan"] }); assert.deepStrictEqual(r.unnamed, []); });
+T("an unnamed voice with 0 turns is ignored", () => { const r = MA.nameSpeakers({ speakers: [{ label: "Speaker A", turns: 0 }, { label: "Dana", turns: 3 }], people: ["Dana", "Morgan"] }); assert.deepStrictEqual(r.unnamed, []); });
 
 // ── promptContext ────────────────────────────────────────────────────────────
-T("promptContext lists invitees + a do-not-guess caution", () => { const s = MA.promptContext({ subject: "Launch", required: "Priya; Rahul" }, notMe); assert.ok(/Priya/.test(s) && /Rahul/.test(s) && /do not decide/i.test(s)); });
+T("promptContext lists invitees + a do-not-guess caution", () => { const s = MA.promptContext({ subject: "Launch", required: "Dana; Morgan" }, notMe); assert.ok(/Dana/.test(s) && /Morgan/.test(s) && /do not decide/i.test(s)); });
 T("promptContext with no event → ''", () => assert.strictEqual(MA.promptContext(null, notMe), ""));
 
 console.log(`\n${fail ? "" : "OK — "}${pass} passed, ${fail} failed`);
