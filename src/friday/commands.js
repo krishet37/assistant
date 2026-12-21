@@ -7,6 +7,7 @@
 const fs = require("fs");
 const path = require("path");
 const records = require("../work/records");
+const priority = require("../work/priority");
 const MC = require("../work/meetingCompanion");
 const transcripts = require("../work/transcripts");
 const habits = require("../work/habits");
@@ -75,6 +76,45 @@ async function handle(message, cap, ctx, io) {
     if (!r.people.length && !r.between.length) { say(`nothing open in ${ws.name(ws.current())}.`); return true; }
     say(`${ws.name(ws.current())} — who owes what to whom:\n` + r.people.map((p) => `  ${p.name}\n${p.iOwe.map((f) => `     ${me} → ${p.name}: ${f.what}${due(f)}`).join("\n")}${p.iOwe.length && p.theyOwe.length ? "\n" : ""}${p.theyOwe.map((f) => `     ${p.name} → ${me}: ${f.what}${due(f)}`).join("\n")}`).join("\n") +
       (r.between.length ? "\n  Between others:\n" + r.between.map((b) => `     ${b.from} → ${b.to}: ${b.what}`).join("\n") : ""));
+    return true;
+  }
+
+  // ── priority list ─────────────────────────────────────────────────────────
+  if (/^(priorities|priority(\s+list)?|top priorities|do first)\??$/.test(low) || /^what (?:should i|to|do i|shall i)\s+(?:do|tackle|focus on|work on|start with)(?:\s+(?:first|next|now|today))?\??$/.test(low)) {
+    showPriorities(io);
+    return true;
+  }
+  if ((m = message.match(/^vip\s+(add|remove|rm|clear|list)\b\s*(.*)$/i)) || /^vips$/.test(low)) {
+    const action = m ? m[1].toLowerCase() : "list";
+    const name = m ? m[2].trim() : "";
+    const p = profile.load();
+    let vips = Array.isArray(p.vips) ? p.vips.slice() : [];
+    if (action === "add" && name) { if (!vips.some((v) => v.toLowerCase() === name.toLowerCase())) vips.push(name); profile.save({ vips }); say(`added ${name} to your VIPs — their items now rank higher.`); }
+    else if ((action === "remove" || action === "rm") && name) { vips = vips.filter((v) => v.toLowerCase() !== name.toLowerCase()); profile.save({ vips }); say(`removed ${name} from your VIPs.`); }
+    else if (action === "clear") { profile.save({ vips: [] }); say("cleared your VIP list."); }
+    else { say(vips.length ? "VIPs (their items rank higher):\n" + vips.map((v) => `  • ${v}`).join("\n") : 'no VIPs yet — add one with  "vip add <name>"'); }
+    return true;
+  }
+  if ((m = message.match(/^(?:project weight|priority project)\s+(.+?)\s+(\d{1,3})$/i))) {
+    const w = ws.find(m[1]);
+    if (!w) { meta(`which project? one of: ${ws.list().map((x) => x.name).join(", ")}`); return true; }
+    const p = profile.load();
+    const pw = { ...(p.projectWeights || {}) };
+    pw[w.id] = Number(m[2]);
+    profile.save({ projectWeights: pw });
+    say(`${w.name} priority weight set to ${m[2]} (0–100). Its open items now rank higher.`);
+    return true;
+  }
+
+  // ── confirm low-confidence items ────────────────────────────────────────
+  if ((m = message.match(/^confirm\s+(all|.+)$/i))) {
+    if (/^all$/i.test(m[1].trim())) { const items = records.listUnconfirmed({ workspace: ws.current() }); items.forEach((f) => records.confirmFollowUp(f.id)); say(`confirmed ${items.length} item(s).`); return true; }
+    const r = records.confirmFollowUp(m[1].trim());
+    if (r.error) meta(r.error); else say(`confirmed: "${r.followUp.what}".`);
+    return true;
+  }
+  if (/^(confirm|review|to confirm|unconfirmed|needs? (a )?check|what needs checking)\??$/.test(low)) {
+    showUnconfirmed(io);
     return true;
   }
 
@@ -354,6 +394,23 @@ async function draftChaser(f, lang) {
     schemaName: "chaser_email", maxTokens: 600,
   });
   return r;
+}
+
+function showPriorities(io, { limit = 12 } = {}) {
+  const items = priority.list({ workspace: ws.current(), limit });
+  io.meta(`priorities: ${ws.name(ws.current())} — ranked by urgency, who it's for and project`);
+  if (!items.length) { io.say("nothing open — you're all caught up. 🎉"); return; }
+  const icon = (f) => (f.direction === "theirs" ? "⏳" : f.direction === "unassigned" ? "❓" : "☐");
+  io.say(items.map((f, i) => `  ${String(i + 1).padStart(2)}. ${icon(f)} ${f.what}${f.who && f.direction !== "theirs" ? ` → ${f.who}` : ""}${f.direction === "theirs" ? ` (from ${f.who || "?"})` : ""}   — ${f.why}   [id ${short(f.id)}]`).join("\n"));
+  io.meta('rank who matters with  "vip add <name>"  ·  a project with  "project weight <name> <0-100>"  ·  close with  done <id>');
+}
+
+function showUnconfirmed(io) {
+  const items = records.listUnconfirmed({ workspace: ws.current() });
+  if (!items.length) { io.say("nothing to confirm — your ledger is clean. ✓"); return; }
+  io.meta(`${items.length} item(s) I wasn't sure about:`);
+  io.say(items.map((f) => `  ⚠ ${f.what}${f.who ? ` (${f.direction === "theirs" ? "from " : "→ "}${f.who})` : ""}  — ${f.confirm.join("; ")}   [id ${short(f.id)}]`).join("\n"));
+  io.meta('confirm one with  "confirm <id>"  ·  all with  "confirm all"  ·  fix with  "edit <id> who=… due=…"');
 }
 
 function showFollowUps(io) {

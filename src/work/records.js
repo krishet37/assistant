@@ -261,6 +261,40 @@ function syncMail({ owed = [], waiting = [], seen = [] } = {}) {
   });
 }
 
+// ── "confirm this" — low-confidence items the extractor wasn't sure about ──
+// A ledger you can trust needs the uncertain items flagged, not silently
+// committed wrong. These heuristics are deterministic (no model needed): an
+// item earns a flag when the owner, the person, the date or a speaker name is
+// missing or unresolved. Reviewing or editing an item marks it confirmed.
+const UNNAMED_RE = /^(speaker|caller)\s+[a-z]{1,2}$/i;
+function confirmReasons(f) {
+  const r = [];
+  const dir = f.direction || "mine";
+  const vagueKind = !["ongoing", "immediate", "done"].includes(f.timelineKind);
+  if (dir === "unassigned") r.push("no owner — who's doing this?");
+  if (dir === "theirs" && !f.who && !f.owner) r.push("who owes this?");
+  if (!f.due && vagueKind && (f.timeline || f.dueText)) r.push(`unclear date (“${f.timeline || f.dueText}”)`);
+  if ([f.owner, f.counterpart, f.who].some((x) => String(x || "").split(/\s*(?:&|,)\s*/).some((p) => UNNAMED_RE.test(p.trim())))) r.push("unnamed speaker — who is it?");
+  return r;
+}
+// Open, meeting/tracker-sourced items that still need a human nod. Each carries
+// `confirm`: the list of reasons. Manual and synced-mail items are never nagged.
+function listUnconfirmed({ workspace = null, now = () => new Date() } = {}) {
+  return listFollowUps({ status: "open", workspace, now })
+    .filter((f) => !f.confirmed && (f.source === "meeting" || f.source === "tracker"))
+    .map((f) => ({ ...f, confirm: confirmReasons(f) }))
+    .filter((f) => f.confirm.length);
+}
+function confirmFollowUp(idPart) {
+  return mutate((state) => {
+    const r = find(state, idPart);
+    if (r.error) return { error: r.error };
+    r.fu.confirmed = true;
+    r.fu.confirmedAt = new Date().toISOString();
+    return { ok: true, followUp: r.fu };
+  });
+}
+
 // Who owes what to whom, per person, both ways (for the dashboard).
 //   people: [{ name, iOwe:[items], theyOwe:[items] }]  — you ↔ each person
 //   between: [{ from, to, what, due }]                — between other people
@@ -356,6 +390,7 @@ function editFollowUp(idPart, { direction, who, what, due } = {}) {
     if (who != null) { f.who = String(who).trim() || null; if (f.direction === "theirs") f.owner = f.who; else if (f.direction === "mine") f.counterpart = f.who; }
     if (what != null && String(what).trim()) f.what = String(what).trim();
     if (due !== undefined) Object.assign(f, (({ due: d, dueEnd, dueText, timeline, timelineKind }) => ({ due: d, dueEnd, dueText, timeline, timelineKind }))(normalizeDue(due)));
+    f.confirmed = true; // a hand edit is a review — stop flagging it
     f.editedAt = new Date().toISOString();
     return { ok: true, followUp: f };
   });
@@ -474,4 +509,4 @@ function listTrash({ now = new Date() } = {}) {
     .sort((a, b) => (a.trashedAt < b.trashedAt ? 1 : -1));
 }
 
-module.exports = { renamePerson, unnamedPeople, syncMail, snooze, unsnooze, editFollowUp, renameRecord, trashRecord, restoreRecord, deleteForever, listTrash, similar, upsertTracker, whoOwesWhom, saveMeeting, addFollowUp, addMailFollowUp, listFollowUps, markDone, reopen, getFollowUp, listRecords, getRecord, lastMeeting, stats, filePath, normalizeDue, DIRECTIONS };
+module.exports = { renamePerson, unnamedPeople, syncMail, snooze, unsnooze, editFollowUp, renameRecord, trashRecord, restoreRecord, deleteForever, listTrash, similar, upsertTracker, whoOwesWhom, saveMeeting, addFollowUp, addMailFollowUp, listFollowUps, listUnconfirmed, confirmFollowUp, confirmReasons, markDone, reopen, getFollowUp, listRecords, getRecord, lastMeeting, stats, filePath, normalizeDue, DIRECTIONS };

@@ -107,8 +107,10 @@ function createCallTranscriber({ dir, onText, onState = () => {}, meName = "Me",
   if (!transcribe) transcribe = require("./whisper").transcribeWav;
   const VP = require("./voiceprint");
   const me = owner === undefined ? VP.loadOwner() : owner;
+  // people Friday already knows by voice (named in earlier meetings) auto-label by name
+  const roster = (() => { try { return require("./voiceRoster").known(); } catch { return []; } })();
   // the room (mic) and the call (loopback) are separate groups of people
-  const dz = { me: VP.createDiarizer({ owner: me, meName, prefix: "Speaker" }), them: VP.createDiarizer({ owner: null, meName, prefix: "Caller" }) };
+  const dz = { me: VP.createDiarizer({ owner: me, meName, prefix: "Speaker", known: roster }), them: VP.createDiarizer({ owner: null, meName, prefix: "Caller", known: roster }) };
   const said = []; // every committed line with its voice, for the final re-label
   if (diarize && !me) setTimeout(() => onState({ voice: "not-enrolled", message: "Friday doesn't know your voice yet — everyone on the mic is labelled Speaker A, B… (say 'teach Friday my voice' once)" }), 0);
   let busy = false, stopped = false, cancelled = false, seq = 0, failures = 0, dropped = 0;
@@ -209,6 +211,17 @@ function createCallTranscriber({ dir, onText, onState = () => {}, meName = "Me",
         const print = dz[ch].printOf(s.key);
         for (const x of said) if (x.channel === ch && dz[ch].resolve(x.key) === s.key) { x.key = "me"; x.isMe = true; x.speaker = meName; x.print = null; }
         return { ok: true, label: s.label, learn: VP.saveOwnerPrint(print) };
+      }
+      return { ok: false, error: `no speaker called "${label}" in this meeting` };
+    },
+    // Remember a named speaker's voice, so later meetings recognise them by name.
+    rememberSpeaker(label, name) {
+      for (const ch of ["me", "them"]) {
+        const s = dz[ch].speakers().find((x) => x.label.toLowerCase() === String(label).toLowerCase());
+        if (!s) continue;
+        const r = require("./voiceRoster").remember(name, dz[ch].printOf(s.key));
+        if (r.ok && s.label.toLowerCase() !== String(name).toLowerCase()) dz[ch].rename(s.key, name);
+        return r;
       }
       return { ok: false, error: `no speaker called "${label}" in this meeting` };
     },

@@ -13,6 +13,7 @@
 const fs = require("fs");
 const path = require("path");
 const records = require("../work/records");
+const priority = require("../work/priority");
 const MC = require("../work/meetingCompanion");
 const transcripts = require("../work/transcripts");
 const habits = require("../work/habits");
@@ -135,6 +136,19 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
       const all = records.listFollowUps({ status, now, workspace: ws.current() }).map(followUp);
       return { dena: all.filter((f) => f.direction === "mine"), lena: all.filter((f) => f.direction === "theirs"), unassigned: all.filter((f) => f.direction === "unassigned"), others: all.filter((f) => f.direction === "others"), stats: records.stats({ now, workspace: ws.current() }) };
     },
+    // ── priority list (one ranked "do first" list) ──────────────────────
+    priorities({ limit = null } = {}) {
+      const ranked = priority.list({ workspace: ws.current(), now, limit });
+      return {
+        workspace: { id: ws.current(), name: ws.name(ws.current()) },
+        items: ranked.map((f) => ({ ...followUp(f), priority: f.priority, bucket: f.bucket, why: f.why, factors: f.factors })),
+      };
+    },
+    // ── "confirm this" (low-confidence items) ───────────────────────────
+    unconfirmed() {
+      return { items: records.listUnconfirmed({ now, workspace: ws.current() }).map((f) => ({ ...followUp(f), confirm: f.confirm })) };
+    },
+    confirm(id) { const r = records.confirmFollowUp(id); if (r.error) throw new Error(r.error); return true; },
     addItem({ direction = "mine", who, what, due, workspace } = {}) {
       const r = records.addFollowUp({ direction, who: who || null, what, due: due || null, workspace: workspace || ws.current() });
       if (r.error) throw new Error(r.error);
@@ -577,8 +591,14 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
       if (live && live.mode === "meeting") for (const l of live.lines) if (l.speaker && l.speaker.toLowerCase() === String(from).toLowerCase()) l.speaker = toMe ? meN : String(to).trim();
       // the meeting's follow-ups follow the name (owner "Speaker B" → "Dana", or → yours)
       if (cur.recordId) { const led = records.renamePerson(from, toMe ? "me" : to, { recordId: cur.recordId }); r = { ...r, ok: r.ok || !!led.ok, items: led.changed || 0 }; if (led.changed) emit("meeting", { recordId: cur.recordId }); }
+      // remember a real name's voice so the next meeting names them by itself
+      if (r && r.ok && !toMe && cur.handle && cur.handle.rememberSpeaker) {
+        try { const rem = cur.handle.rememberSpeaker(String(to).trim(), String(to).trim()); if (rem && rem.ok) r = { ...r, remembered: true }; } catch {}
+      }
       return r;
     },
+    knownVoices() { try { return { people: require("../desktop/voiceRoster").names() }; } catch { return { people: [] }; } },
+    forgetSpeakerVoice(name) { try { return require("../desktop/voiceRoster").forget(name); } catch { return { ok: false }; } },
 
     // ── the command bar: anything Friday understands ────────────────────
     async command(text, { confirm = approve } = {}) {
@@ -589,6 +609,9 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
       }
       if (/^forget my voice$/i.test(msg)) { const r = api.forgetVoice(); return { lines: [{ kind: "meta", text: r.ok ? "Forgotten. Until you teach me again, nobody in a room is labelled as you." : "I didn't have your voice saved." }] }; }
       if (/^(?:do you|does friday) know my voice\??$|^voice status$/i.test(msg)) { const v = api.voiceStatus(); return { lines: [{ kind: "meta", text: v.enrolled ? `Yes — learned from ${v.speechSec} s (${v.from}, ${String(v.at).slice(0, 10)}). Say "forget my voice" to remove it.` : 'Not yet. Say "teach Friday my voice" and talk for about 20 seconds.' }] }; }
+      if (/^(?:voices|known voices|whose voices? do you know|who do you know by voice)\??$/i.test(msg)) { const v = api.knownVoices(); return { lines: [{ kind: "meta", text: v.people.length ? "I recognise these voices: " + v.people.map((p) => p.name).join(", ") + '. Say "forget <name>\'s voice" to remove one.' : 'I don\'t recognise anyone by voice yet. In a meeting, say "Speaker B is <name>" and I\'ll remember them.' }] }; }
+      let fv;
+      if ((fv = msg.match(/^forget\s+(.+?)'?s?\s+voice$/i)) && !/^my$/i.test(fv[1].trim())) { const r = api.forgetSpeakerVoice(fv[1].trim()); return { lines: [{ kind: "meta", text: r.removed ? `Forgotten ${fv[1].trim()}'s voice.` : `I didn't have ${fv[1].trim()}'s voice saved.` }] }; }
       if (/^(?:what(?:'s| is| got)?|anything)\s+(?:done|kept|delivered)\s+(?:by|over|via|in)\s+(?:mail|email|e-mail)\??$|^done by mail\??$/i.test(msg)) {
         const list = api.doneByMail();
         const ME = require("../work/mailEvidence");
@@ -616,7 +639,7 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
       const sq = require("../work/meetingSearch").parseQuery(msg, { meName: profile.me().name || "Me" });
       if (sq) { const MSR = require("../work/meetingSearch"); const hits = MSR.search(sq, { meName: profile.me().name || "Me" }); return { lines: [{ kind: "meta", text: MSR.render(hits, sq) }], hits }; }
       const sp = msg.match(/^((?:speaker|caller)\s+[a-z]{1,2})\s+(?:is|was)\s+(?:also\s+)?(.{1,40}?)[.!]?$/i);
-      if (sp) { const r = api.renameSpeaker(sp[1], sp[2]); return { lines: [{ kind: "meta", text: r.ok ? (r.learn ? r.learn.message || r.learn.error : `${r.from || sp[1]} is now ${r.to}${r.joined ? " (joined with the earlier one)" : ""} in this meeting's transcript`) + (r.items ? ` — ${r.items} follow-up${r.items === 1 ? "" : "s"} updated` : "") : r.error }] }; }
+      if (sp) { const r = api.renameSpeaker(sp[1], sp[2]); return { lines: [{ kind: "meta", text: r.ok ? (r.learn ? r.learn.message || r.learn.error : `${r.from || sp[1]} is now ${r.to}${r.joined ? " (joined with the earlier one)" : ""} in this meeting's transcript`) + (r.remembered ? " — I'll recognise their voice next time" : "") + (r.items ? ` — ${r.items} follow-up${r.items === 1 ? "" : "s"} updated` : "") : r.error }] }; }
       if (/^(hear|listen to|record)\b.*\b(meeting|call)\b/i.test(msg)) { api.startMeeting({ title: msg.replace(/^.*?\b(meeting|call)\b\s*/i, "") || "Meeting" }); return { lines: [{ kind: "meta", text: "Listening — press Stop when the meeting ends." }] }; }
       const io = { confirm: async (q) => !!(await confirm({ action: String(q).replace(/\s*\(y\/[nN]\)\s*$/, "") })), readLine: async () => "" };
       const out = await require("../../scripts/friday").runCommand(msg, cap, { configured: configured(), history, io });

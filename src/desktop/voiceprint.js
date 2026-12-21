@@ -251,8 +251,9 @@ function attribute(segments, labelledTurns) {
 // A whole recorded meeting at once: PCM + timestamped transcript segments →
 // [{ speaker, text, isMe, t0, t1 }] plus the speakers found. Used for recordings
 // (a file, or a call recorded elsewhere) instead of the live chunked path.
-function labelRecording(pcm, segments, { sr = 16000, owner = loadOwner(), meName = "Me" } = {}) {
-  const dz = createDiarizer({ owner, meName });
+function labelRecording(pcm, segments, { sr = 16000, owner = loadOwner(), meName = "Me", known = undefined } = {}) {
+  const roster = known !== undefined ? known : (() => { try { return require("./voiceRoster").known(); } catch { return []; } })();
+  const dz = createDiarizer({ owner, meName, known: roster });
   const live = turns(pcm, sr).map((t) => ({ ...t, who: dz.assign(t.print) }));
   const fin = dz.finalize(live.map((t) => ({ ...t })));
   for (const t of fin) if (t.who && !t.who.isMe) t.who = { ...t.who, label: dz.labelOf(t.who.key) };

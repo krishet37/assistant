@@ -8,7 +8,8 @@ const F = window.friday;
 //    controls what Friday WRITES: summaries, replies, drafts) ──────────────
 const T = {
   en: {
-    "nav.home": "Today", "nav.meetings": "Meetings", "nav.ledger": "Ledger", "nav.timeline": "Timeline", "nav.mail": "Mail", "nav.files": "Files", "nav.habits": "Habits", "nav.settings": "Settings",
+    "nav.home": "Today", "nav.priorities": "Priorities", "nav.meetings": "Meetings", "nav.ledger": "Ledger", "nav.timeline": "Timeline", "nav.mail": "Mail", "nav.files": "Files", "nav.habits": "Habits", "nav.settings": "Settings",
+    "empty.priorities": "Nothing open — you're all caught up. 🎉", "prio.intro": "Your top {n}, ranked by urgency, who it's for and which project. Start at the top.",
     "mic.speak": "Speak", "mic.record": "Record meeting", "mic.stop": "Stop", "mic.listening": "Listening for your command…", "mic.recording": "Recording", "mic.heardNothing": "Didn't catch that.",
     "cmd.run": "Ask", "cmd.ph": "Ask Friday, or type a command — e.g. waiting on Morgan for the invoice by Friday",
     "approve.title": "Friday wants to", "approve.no": "Don't allow", "approve.yes": "Allow",
@@ -80,12 +81,12 @@ async function busy(btn, fn) {
 
 // ── navigation ───────────────────────────────────────────────────────────
 let current = "home";
-const views = { home: renderHome, timeline: renderTimeline, meetings: renderMeetings, ledger: renderLedger, mail: renderMail, files: renderFiles, habits: renderHabits, settings: renderSettings };
+const views = { home: renderHome, priorities: renderPriorities, timeline: renderTimeline, meetings: renderMeetings, ledger: renderLedger, mail: renderMail, files: renderFiles, habits: renderHabits, settings: renderSettings };
 function go(name, opts) {
   if (name !== current) $("#convo").classList.remove("open");
   current = name;
   document.querySelectorAll(".rail button[data-view]").forEach((b) => b.setAttribute("aria-current", b.dataset.view === name ? "page" : "false"));
-  setTitle(t("nav." + (name === "home" ? "home" : name)), ["meetings", "ledger", "mail", "timeline"].includes(name) ? wsName() : "");
+  setTitle(t("nav." + (name === "home" ? "home" : name)), ["meetings", "ledger", "mail", "timeline", "priorities"].includes(name) ? wsName() : "");
   view.replaceChildren();
   Promise.resolve(views[name](opts)).catch(() => {});
 }
@@ -96,6 +97,26 @@ function applyLabels() {
   document.documentElement.lang = lang === "hi" ? "hi" : "en";
   document.querySelectorAll("[data-t]").forEach((el) => { el.textContent = t(el.dataset.t); });
   $("#cmdInput").placeholder = t("cmd.ph");
+}
+
+// ── priorities: one ranked "do first" list ───────────────────────────────
+async function renderPriorities() {
+  const r = await call("priorities");
+  setTitle(t("nav.priorities"), r.workspace.name);
+  if (!r.items.length) { view.append(h("div", { class: "empty", text: t("empty.priorities") })); return; }
+  view.append(h("p", { class: "summary" }, t("prio.intro", r.items.length)));
+  const list = h("ul", { class: "rows prio" });
+  r.items.forEach((f, i) => list.append(h("li", { class: "prio-row", style: "display:flex;align-items:flex-start;gap:.5em" },
+    h("span", { class: "rank", style: "flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:1.7em;height:1.7em;border-radius:50%;background:var(--accent,#2b6);color:#fff;font-weight:600;font-size:.78em", text: String(i + 1) }),
+    h("div", { class: "what", style: "flex:1" }, h("div", { text: f.what }),
+      h("div", { class: "meta" },
+        f.who ? h("span", { class: "who", text: f.direction === "theirs" ? `from ${f.who}` : `→ ${f.who}` }) : null,
+        h("span", { class: tlClass(f), text: (f.when === "overdue" && f.timelineKind !== "ongoing" ? t("late") + ", " : "") + tl(f) }),
+        h("span", { class: "why", style: "opacity:.7;font-style:italic", text: f.why }))),
+    h("div", { class: "acts" },
+      f.direction === "theirs" ? h("button", { class: "btn small", onclick: (e) => chase(f, e.currentTarget), text: t("chase") }) : null,
+      h("button", { class: "btn small", onclick: async () => { await call("done", f.id); toast(`${t("done")}: ${f.what}`); refresh(); }, text: t("done") })))));
+  view.append(list);
 }
 
 // ── home: the ledger ─────────────────────────────────────────────────────
@@ -124,6 +145,22 @@ async function renderHome() {
   if (!st.me.configured) view.append(h("div", { class: "notice" }, h("div", { text: "Friday doesn't know your name yet, so it can't tell what you owe from what others owe you — everything lands in “Between others”." }),
     h("div", { class: "row" }, h("button", { class: "btn small primary", onclick: () => go("settings"), text: "Set your name in Settings" }))));
   view.append(h("p", { class: "summary" }, ...sentence(s, home)));
+
+  const toCheck = await call("unconfirmed").catch(() => ({ items: [] }));
+  if (toCheck.items.length) {
+    const rows = toCheck.items.slice(0, 6).map((f) =>
+      h("li", { style: "display:flex;gap:.5em;align-items:flex-start" },
+        h("div", { class: "what", style: "flex:1" },
+          h("div", { text: f.what }),
+          h("div", { class: "meta" }, h("span", { style: "opacity:.7;font-style:italic", text: f.confirm.join("; ") }))),
+        h("div", { class: "acts" },
+          h("button", { class: "btn small primary", onclick: async () => { await call("confirm", f.id); toast("confirmed ✓"); refresh(); }, text: "Confirm" }),
+          h("button", { class: "btn small", onclick: () => go("ledger"), text: "Fix" }))));
+    if (toCheck.items.length > 6) rows.push(h("li", {}, h("button", { class: "btn ghost small", onclick: () => go("ledger"), text: `+${toCheck.items.length - 6} more` })));
+    view.append(h("div", { class: "notice" },
+      h("div", {}, h("b", { text: `${toCheck.items.length} to check: ` }), "I wasn't sure about these — confirm them, or fix them in the Ledger."),
+      h("ul", { class: "rows" }, ...rows)));
+  }
 
   if (home.interrupted.length) view.append(h("div", { class: "notice" }, h("div", { text: t("interrupted") }),
     h("div", { class: "row" }, ...home.interrupted.slice(0, 2).map((r) => h("button", { class: "btn small", onclick: (e) => busy(e.currentTarget, async () => { const x = await call("analyzeRecording", r.id); go("meetings", { select: x.recordId }); }), text: `${t("summarise")}: ${r.title}` })))));
