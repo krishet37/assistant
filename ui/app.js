@@ -508,9 +508,11 @@ async function renderSettings() {
   const emails = h("input", { value: (s.emails || []).join(", "), style: "width:100%" });
   const langSel = h("select", {}, ...[["auto", "Auto — match the meeting or email"], ["en", "English"], ["hi", "Hindi"], ["hinglish", "Hinglish"]].map(([v, l]) => h("option", { value: v, selected: s.language === v, text: l })));
   const model = h("select", { disabled: !s.ollama.running || s.envLocked.model }, ...(s.ollama.models.length ? s.ollama.models : [{ name: s.ollama.model }]).map((m) => h("option", { value: m.name, selected: m.name === s.ollama.model, text: m.name + (m.sizeGb ? ` (${m.sizeGb} GB)` : "") })));
+  const login = h("input", { type: "checkbox" }); login.checked = s.openAtLogin !== false;
   view.append(h("div", { class: "grid2" },
     h("section", { class: "panel" }, h("h2", { text: t("s.you") }),
-      h("div", { style: "display:grid;gap:10px" }, h("label", { class: "f" }, t("s.name"), name), h("label", { class: "f" }, t("s.emails"), emails), h("label", { class: "f" }, t("s.lang"), langSel)),
+      h("div", { style: "display:grid;gap:10px" }, h("label", { class: "f" }, t("s.name"), name), h("label", { class: "f" }, t("s.emails"), emails), h("label", { class: "f" }, t("s.lang"), langSel),
+        h("label", { class: "f", style: "flex-direction:row;align-items:center;gap:8px" }, login, "Start Friday when I sign in")),
       h("p", { class: "muted small", text: "Your name is how Friday tells what you owe from what others owe you." }), h("div", { id: "saveSlot" })),
     h("section", { class: "panel" }, h("h2", { text: t("s.model") }),
       s.backend === "ollama" ? (s.ollama.running ? h("label", { class: "f" }, `Ollama · ${s.ollama.host}`, model) : h("p", { class: "muted", text: t("s.ollamaOff") })) : h("p", { text: "Claude via the Anthropic API (set in .env)" }),
@@ -526,9 +528,12 @@ async function renderSettings() {
       h("h2", { style: "margin-top:14px", text: "Meeting audio" }),
       h("p", { class: "small", text: s.whisper.ok ? `Both sides of the call, transcribed on this PC with Whisper (${s.whisper.model}, language: ${s.whisper.lang}).` : `Mic only, English, using Windows' speech engine. For both sides of the call and Hindi: set up Whisper — ${s.whisper.problem}.` }),
       h("h2", { style: "margin-top:14px", text: t("s.keys") }), h("p", { class: "small" }, `${t("mic.speak")}: ${hotkeys.speak}`, h("br"), `${t("mic.record")}: ${hotkeys.meeting}`, h("br"), `What should I say?: ${hotkeys.suggest || "Alt+Shift+S"}`),
-      h("p", { class: "muted small", text: t("s.data") }))));
+      h("p", { class: "muted small", text: t("s.data") }),
+      h("h2", { style: "margin-top:14px", text: "Backups & updates" }),
+      h("p", { class: "muted small" }, "A dated copy of your data is saved daily. Set ", h("b", { text: "FRIDAY_BACKUP_DIR" }), " in .env to a synced or encrypted folder (OneDrive, etc.) so a lost laptop doesn't lose your ledger. To update Friday, double-click ", h("b", { text: "Update Friday.bat" }), " in Friday's folder."),
+      h("button", { class: "btn small", onclick: (e) => busy(e.currentTarget, async () => { const r = await call("backupNow"); toast(r && r.ok ? `Backed up ${r.files} files.` : "Backup failed: " + ((r && r.error) || "")); }), text: "Back up now" }))));
   view.querySelector("#saveSlot").append(h("button", { class: "btn primary", onclick: async () => {
-    await call("saveSettings", { name: s.envLocked.name ? undefined : name.value, emails: emails.value, language: langSel.value === "auto" ? "" : langSel.value, ollamaModel: model.disabled ? undefined : model.value });
+    await call("saveSettings", { name: s.envLocked.name ? undefined : name.value, emails: emails.value, language: langSel.value === "auto" ? "" : langSel.value, ollamaModel: model.disabled ? undefined : model.value, openAtLogin: login.checked });
     await loadLanguage(); toast(t("s.saved")); go("settings");
   }, text: t("s.save") }));
 }
@@ -602,7 +607,7 @@ function quickFixDialog(f) {
 
 // #3 ── command palette (Ctrl/Cmd+K): jump to a screen or run a command ──────
 const PALETTE_SCREENS = [["home", "Today"], ["priorities", "Priorities"], ["meetings", "Meetings"], ["timeline", "Timeline"], ["ledger", "Ledger"], ["mail", "Mail"], ["files", "Files"], ["habits", "Habits"], ["settings", "Settings"]];
-const PALETTE_CMDS = [["priorities", "Priority list"], ["rollup", "Project rollup"], ["weekly report", "Weekly status report"], ["scan mail", "Find actions in mail"], ["chase all overdue", "Chase everyone overdue"], ["who owes what to whom", "Who owes what to whom"], ["confirm", "Items to confirm"], ["voices", "Whose voices I know"], ["teach friday my voice", "Teach Friday my voice"], ["mail sync", "Sync Outlook mail"], ["record meeting", "Record a meeting"], ["followups", "All follow-ups"]];
+const PALETTE_CMDS = [["priorities", "Priority list"], ["rollup", "Project rollup"], ["weekly report", "Weekly status report"], ["scan mail", "Find actions in mail"], ["chase all overdue", "Chase everyone overdue"], ["backup now", "Back up my data"], ["who owes what to whom", "Who owes what to whom"], ["confirm", "Items to confirm"], ["voices", "Whose voices I know"], ["teach friday my voice", "Teach Friday my voice"], ["mail sync", "Sync Outlook mail"], ["record meeting", "Record a meeting"], ["followups", "All follow-ups"]];
 let paletteEl = null;
 function openPalette() {
   if (!paletteEl) {

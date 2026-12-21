@@ -540,14 +540,15 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
     async settings() {
       const p = profile.load(), me = profile.me();
       const wh = require("../desktop/whisper").config();
-      return { whisper: { ok: wh.ok, problem: wh.problem, model: wh.model ? path.basename(wh.model) : null, lang: wh.lang }, callCapture: listenImpl.kind === "call", name: me.name, emails: me.emails, aliases: me.aliases, language: language.preference(), backend: llmClient.backend(), ollama: await llmClient.ollamaStatus(), ollamaModel: p.ollamaModel || null, envLocked: { name: !!process.env.FRIDAY_ME_NAME, language: !!process.env.FRIDAY_LANG && process.env.FRIDAY_LANG !== "auto", model: !!process.env.FRIDAY_OLLAMA_MODEL } };
+      return { whisper: { ok: wh.ok, problem: wh.problem, model: wh.model ? path.basename(wh.model) : null, lang: wh.lang }, callCapture: listenImpl.kind === "call", name: me.name, emails: me.emails, aliases: me.aliases, language: language.preference(), backend: llmClient.backend(), ollama: await llmClient.ollamaStatus(), ollamaModel: p.ollamaModel || null, openAtLogin: p.openAtLogin !== false, envLocked: { name: !!process.env.FRIDAY_ME_NAME, language: !!process.env.FRIDAY_LANG && process.env.FRIDAY_LANG !== "auto", model: !!process.env.FRIDAY_OLLAMA_MODEL } };
     },
-    saveSettings({ name, emails, language: lang, ollamaModel } = {}) {
+    saveSettings({ name, emails, language: lang, ollamaModel, openAtLogin } = {}) {
       const patch = {};
       if (name != null) patch.name = String(name).trim();
       if (emails != null) patch.emails = String(emails).split(/[\s,;]+/).filter((e) => /@/.test(e)).map((e) => e.toLowerCase());
       if (lang != null) patch.language = ["en", "hi", "hinglish"].includes(lang) ? lang : null;
       if (ollamaModel != null) patch.ollamaModel = String(ollamaModel).trim() || null;
+      if (openAtLogin != null) patch.openAtLogin = !!openAtLogin;
       profile.save(patch);
       return api.state();
     },
@@ -626,6 +627,15 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
         try { const d = await api.chaseDraft(f.id); const s = await api.saveDraft({ to: d.to, subject: d.subject, body: d.body }); if (s && s.ok) { saved++; people.push(f.who || "someone"); } } catch {}
       }
       return { attempted: overdue.length, saved, people };
+    },
+    backupNow() { const r = require("../work/backup").backupNow(); if (r.ok) { try { profile.save({ lastBackup: new Date().toISOString() }); } catch {} } return r; },
+    mergeItems(keepId, dropId) { const r = records.mergeFollowUps(keepId, dropId); if (r.error) throw new Error(r.error); return r; },
+    // A one-line "what needs you today" for a daily nudge / notification.
+    dailySummary() {
+      const s = records.stats({ now });
+      let meetings = 0; try { const m = mailNow(); meetings = m ? m.calendar.today.length : 0; } catch {}
+      const bits = [s.overdue ? `${s.overdue} overdue` : null, s.today ? `${s.today} due today` : null, meetings ? `${meetings} meeting${meetings === 1 ? "" : "s"}` : null].filter(Boolean);
+      return { line: bits.length ? bits.join(" · ") : "nothing due — you're all clear", overdue: s.overdue, today: s.today, meetings };
     },
     knownVoices() { try { return { people: require("../desktop/voiceRoster").names() }; } catch { return { people: [] }; } },
     forgetSpeakerVoice(name) { try { return require("../desktop/voiceRoster").forget(name); } catch { return { ok: false }; } },

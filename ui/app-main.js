@@ -187,8 +187,26 @@ function createWindow() {
   });
 }
 
+// Daily chores: a dated backup of the data folder (throttled to once a day) and
+// a one-line "what needs you today" notification. Point FRIDAY_BACKUP_DIR at a
+// synced/encrypted folder so a dead laptop doesn't lose the ledger.
+function startDailyChores() {
+  const profile = require("../src/friday/profile");
+  const runChores = () => {
+    try {
+      const last = profile.load().lastBackup;
+      if (!last || Date.now() - Date.parse(last) > 23 * 3600 * 1000) { const r = require("../src/work/backup").backupNow(); if (r && r.ok) profile.save({ lastBackup: new Date().toISOString() }); }
+    } catch {}
+    try { const sum = api.dailySummary(); if (Notification.isSupported() && (sum.overdue || sum.today || sum.meetings)) new Notification({ title: "Friday — today", body: sum.line }).show(); } catch {}
+  };
+  setTimeout(runChores, 8000);
+  setInterval(runChores, 24 * 3600 * 1000);
+}
+
 app.whenReady().then(() => {
   app.setAppUserModelId("Friday.Assistant");
+  // Start with Windows unless the user turned it off in Settings.
+  try { app.setLoginItemSettings({ openAtLogin: require("../src/friday/profile").load().openAtLogin !== false }); } catch {}
   createWindow();
   tray = new Tray(ICON_IDLE());
   tray.on("click", showWindow);
@@ -208,6 +226,7 @@ app.whenReady().then(() => {
   emit("hotkeys", { speak: speakKey, meeting: meetKey, suggest: suggestKey });
   startMeetingReminders();
   startMailAutoSync();
+  startDailyChores();
 });
 
 // Keep mail and the calendar fresh while the app is open — only once you've

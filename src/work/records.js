@@ -319,6 +319,23 @@ function confirmFollowUp(idPart) {
   });
 }
 
+// Merge two follow-ups that are really the same thing: keep one, fold the other
+// into it (fill any blank fields, combine where-it-appeared), and drop it.
+function mergeFollowUps(keepPart, dropPart) {
+  return mutate((state) => {
+    const a = find(state, keepPart); if (a.error) return { error: a.error };
+    const b = find(state, dropPart); if (b.error) return { error: b.error };
+    if (a.fu.id === b.fu.id) return { error: "those are the same item" };
+    const keep = a.fu, drop = b.fu;
+    for (const k of ["due", "dueEnd", "timeline", "timelineKind", "who", "owner", "counterpart", "with", "note"]) if (!keep[k] && drop[k]) keep[k] = drop[k];
+    keep.alsoIn = [...new Set([...(keep.alsoIn || []), ...(drop.alsoIn || []), drop.sourceTitle].filter(Boolean))];
+    keep.confirmed = true;
+    keep.updatedAt = new Date().toISOString();
+    state.followUps = state.followUps.filter((f) => f.id !== drop.id);
+    return { ok: true, keptId: keep.id, dropped: drop.id, what: keep.what };
+  });
+}
+
 // Who owes what to whom, per person, both ways (for the dashboard).
 //   people: [{ name, iOwe:[items], theyOwe:[items] }]  — you ↔ each person
 //   between: [{ from, to, what, due }]                — between other people
@@ -533,4 +550,4 @@ function listTrash({ now = new Date() } = {}) {
     .sort((a, b) => (a.trashedAt < b.trashedAt ? 1 : -1));
 }
 
-module.exports = { renamePerson, unnamedPeople, syncMail, snooze, unsnooze, editFollowUp, renameRecord, trashRecord, restoreRecord, deleteForever, listTrash, similar, upsertTracker, whoOwesWhom, saveMeeting, addFollowUp, addMailFollowUp, listFollowUps, listUnconfirmed, confirmFollowUp, confirmReasons, archiveClosed, markDone, reopen, getFollowUp, listRecords, getRecord, lastMeeting, stats, filePath, normalizeDue, DIRECTIONS };
+module.exports = { renamePerson, unnamedPeople, syncMail, snooze, unsnooze, editFollowUp, renameRecord, trashRecord, restoreRecord, deleteForever, listTrash, similar, upsertTracker, whoOwesWhom, saveMeeting, addFollowUp, addMailFollowUp, listFollowUps, listUnconfirmed, confirmFollowUp, confirmReasons, mergeFollowUps, archiveClosed, markDone, reopen, getFollowUp, listRecords, getRecord, lastMeeting, stats, filePath, normalizeDue, DIRECTIONS };

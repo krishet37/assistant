@@ -1,0 +1,9 @@
+{
+  "today": "2026-12-14",
+  "transcript": "MoM — Pricing sync (14 Dec 2026)\n\nDiscussion\n- Reviewed Q4 pricing and the offsite plan.\n\nAction Items\n| S. No. | Action Item | Owner | Timeline | Status |\n| 1 | Share the revised pricing deck | Me | 20-Dec-26 | Open |\n| 2 | Book the venue for the offsite | Dana | 18-Dec-26 | Open |\n| 3 | Send the vendor list | Rahul | Immediate | Open |",
+  "expected": [
+    { "what": "Share the revised pricing deck", "owner": "me", "due": "2026-12-20" },
+    { "what": "Book the venue for the offsite", "owner": "Dana", "due": "2026-12-18" },
+    { "what": "Send the vendor list", "owner": "Rahul" }
+  ]
+}

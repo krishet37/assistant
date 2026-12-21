@@ -148,6 +148,18 @@ async function handle(message, cap, ctx, io) {
     say(`found ${items.length} commitment(s) in mail; added ${added} to the ledger (a best guess — edit or close any that aren't right).`);
     return true;
   }
+  if (/^back ?up( now)?$/.test(low)) {
+    const r = require("../work/backup").backupNow();
+    say(r.ok ? `backed up ${r.files} file(s) to ${r.path}` : "backup failed: " + (r.error || ""));
+    return true;
+  }
+  if ((m = message.match(/^merge\s+(\S+)\s+into\s+(\S+)$/i)) || (m = message.match(/^merge\s+(\S+)\s+(\S+)$/i))) {
+    const into = /\binto\b/i.test(message);
+    const keep = into ? m[2] : m[1], drop = into ? m[1] : m[2];
+    const r = records.mergeFollowUps(keep, drop);
+    if (r.error) meta(r.error); else say(`merged — kept "${r.what}" [id ${short(r.keptId)}], dropped ${short(r.dropped)}.`);
+    return true;
+  }
 
   // ── meetings ────────────────────────────────────────────────────────────
   if ((m = message.match(/^(?:hear|listen to|record)(?: a| the| my)? (?:meeting|call|lecture)(?:\s+(.+))?$/i))) {
