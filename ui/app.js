@@ -21,7 +21,7 @@ const T = {
     "nomail": "Mail isn't synced yet. Friday reads classic Outlook on this PC — nothing leaves it.", "allclear": "No mail is waiting on you.",
     "noticed": "Friday noticed a habit", "allow": "Yes, offer it", "no": "No", "interrupted": "A recording was interrupted — its transcript is saved.", "summarise": "Summarise it",
     "m.record": "Record a meeting", "m.import": "Import MoM, tracker or transcript", "m.paste": "Paste MoM or transcript", "m.none": "No meetings in this dashboard yet. Record one, or import the transcript Teams or Zoom saves (.vtt / .docx).",
-    "m.youowe": "You owe", "m.owedtoyou": "Owed to you", "m.others": "Between others", "m.unassigned": "No owner yet", "m.decisions": "Decisions", "m.inform": "Who to tell",
+    "m.youowe": "You owe", "m.owedtoyou": "Owed to you", "m.others": "Between others", "m.unassigned": "No owner yet", "m.decisions": "Decisions", "m.risks": "Risks / blockers", "m.inform": "Who to tell",
     "m.drafts": "Draft messages to tell them", "m.recap": "Email the recap", "m.cal": "Add dates to calendar", "m.transcript": "Open transcript", "m.offer": "You usually do this after these meetings:", "m.doit": "Do it now",
     "tile.add": "Add to ledger", "tile.msgs": "Messages to send", "l.add": "Add", "l.iowe": "I owe them", "l.theyowe": "They owe me", "l.who": "Who", "l.what": "What", "l.by": "By when", "l.byph": "Friday, kal, 12 Dec…", "l.open": "Open", "l.closed": "Closed",
     "mail.sync": "Sync mail", "mail.flow": "Mail in and out, last 14 days", "mail.in": "received", "mail.out": "sent", "mail.reply": "you usually reply in about {n} hours", "mail.from": "You hear most from", "mail.to": "You write most to",
@@ -115,7 +115,7 @@ async function renderPriorities() {
         h("span", { class: "why", style: "opacity:.7;font-style:italic", text: f.why }))),
     h("div", { class: "acts" },
       f.direction === "theirs" ? h("button", { class: "btn small", onclick: (e) => chase(f, e.currentTarget), text: t("chase") }) : null,
-      h("button", { class: "btn small", onclick: async () => { await call("done", f.id); toast(`${t("done")}: ${f.what}`); refresh(); }, text: t("done") })))));
+      h("button", { class: "btn small", onclick: async () => { await call("done", f.id); toastUndo(`${t("done")}: ${f.what}`, async () => { await call("reopen", f.id); refresh(); }); refresh(); }, text: t("done") })))));
   view.append(list);
 }
 
@@ -133,7 +133,7 @@ function itemRow(f, side) {
       f.note ? h("span", { class: "note", text: clip(f.note.split("\n")[0], 140) }) : null),
     h("div", { class: "acts" },
       side === "lena" ? h("button", { class: "btn small", onclick: (e) => chase(f, e.currentTarget), text: t("chase") }) : null,
-      h("button", { class: "btn small", onclick: async () => { await call("done", f.id); toast(`${t("done")}: ${f.what}`); refresh(); }, text: t("done") })));
+      h("button", { class: "btn small", onclick: async () => { await call("done", f.id); toastUndo(`${t("done")}: ${f.what}`, async () => { await call("reopen", f.id); refresh(); }); refresh(); }, text: t("done") })));
 }
 
 async function renderHome() {
@@ -155,7 +155,7 @@ async function renderHome() {
           h("div", { class: "meta" }, h("span", { style: "opacity:.7;font-style:italic", text: f.confirm.join("; ") }))),
         h("div", { class: "acts" },
           h("button", { class: "btn small primary", onclick: async () => { await call("confirm", f.id); toast("confirmed ✓"); refresh(); }, text: "Confirm" }),
-          h("button", { class: "btn small", onclick: () => go("ledger"), text: "Fix" }))));
+          h("button", { class: "btn small", onclick: () => quickFixDialog(f), text: "Fix" }))));
     if (toCheck.items.length > 6) rows.push(h("li", {}, h("button", { class: "btn ghost small", onclick: () => go("ledger"), text: `+${toCheck.items.length - 6} more` })));
     view.append(h("div", { class: "notice" },
       h("div", {}, h("b", { text: `${toCheck.items.length} to check: ` }), "I wasn't sure about these — confirm them, or fix them in the Ledger."),
@@ -257,6 +257,7 @@ async function meetingDoc(id) {
   if (by("unassigned").length) doc.append(h("h3", { text: t("m.unassigned") }), h("ul", {}, ...by("unassigned").map((f) => li(f))));
   if (by("others").length) doc.append(h("h3", { text: t("m.others") }), h("ul", {}, ...by("others").map((f) => li(f, true))));
   if (m.decisions.length) doc.append(h("h3", { text: t("m.decisions") }), h("ul", {}, ...m.decisions.map((d) => h("li", { text: d }))));
+  if (m.risks && m.risks.length) doc.append(h("h3", { text: t("m.risks") }), h("ul", {}, ...m.risks.map((r) => h("li", { text: r.what + (r.owner ? ` (${r.owner})` : "") + (r.mitigation ? ` — ${r.mitigation}` : "") }))));
   doc.append(h("div", { class: "bar", style: "margin:20px 0 0" },
     m.notifications.length ? h("button", { class: "btn", onclick: (e) => busy(e.currentTarget, async () => notificationDrafts(await call("draftNotifications", m.id))), text: t("m.drafts") }) : null,
     h("button", { class: "btn", onclick: async () => composer(await call("recapDraft", m.id)), text: t("m.recap") }),
@@ -559,6 +560,116 @@ function notificationDrafts(msgs) {
     h("button", { class: "btn small", onclick: () => { dlg.close(); composer({ to: m.to, subject: m.subject, body: m.text }); }, text: t("save.draft") }))), [{ label: t("close") }]);
 }
 
+// #1 ── who was speaking? one-click naming (no more typing "Speaker B is …") ──
+function nameSpeakersDialog({ people = [], invitedNotHeard = [] } = {}) {
+  if (!people.length) return;
+  const makeRow = (p) => {
+    const status = h("span", { class: "muted small" });
+    const input = h("input", { placeholder: "type a name", style: "width:9em" });
+    const row = h("div", { class: "panel", style: "margin:0;display:flex;flex-wrap:wrap;gap:6px;align-items:center" });
+    const pick = async (name) => {
+      try {
+        const r = await call("renameSpeaker", p.label, name);
+        row.querySelectorAll("button, input").forEach((b) => (b.disabled = true));
+        status.replaceChildren(h("b", { text: `→ ${name === "me" ? "you" : name}` }), r && r.remembered ? h("span", { text: " · I'll know their voice next time" }) : document.createTextNode(""));
+        if (current === "home") refresh(true);
+      } catch (e) { status.textContent = String(e.message || e); }
+    };
+    row.append(h("b", { text: p.label }), p.items ? h("span", { class: "muted small", text: `${p.items} item${p.items === 1 ? "" : "s"}` }) : document.createTextNode(""),
+      ...invitedNotHeard.slice(0, 6).map((n) => h("button", { class: "btn small", type: "button", onclick: () => pick(n), text: n })),
+      h("button", { class: "btn small", type: "button", onclick: () => pick("me"), text: "Me" }),
+      input, h("button", { class: "btn small primary", type: "button", onclick: () => input.value.trim() && pick(input.value.trim()), text: "Name" }), status);
+    return row;
+  };
+  dialog("Who was speaking?", [h("p", { class: "muted small", text: "I couldn't match these voices to a name. Pick who each was — I'll label the transcript, move their action items, and recognise their voice next time." }), ...people.map(makeRow)], [{ label: t("close") }]);
+}
+
+// #2 ── quick fix for an unsure item, in place (no hop to the Ledger) ─────────
+function quickFixDialog(f) {
+  const dirSel = h("select", { style: "width:100%" }, ...[["mine", "You owe it"], ["theirs", "Owed to you"], ["unassigned", "No owner yet"], ["others", "Between other people (FYI)"]].map(([v, l]) => h("option", { value: v, selected: (f.direction || "mine") === v, text: l })));
+  const whoI = h("input", { value: f.who || "", placeholder: "the other person", style: "width:100%" });
+  const dueI = h("input", { value: f.timeline || (f.due ? String(f.due).slice(0, 10) : "") || "", placeholder: "Friday, 12 Dec, kal…", style: "width:100%" });
+  dialog("Quick fix", [
+    h("p", { class: "muted small", text: f.what }),
+    h("label", { class: "f" }, "Who owes it", dirSel),
+    h("label", { class: "f" }, "Person", whoI),
+    h("label", { class: "f" }, "By when", dueI),
+  ], [{ label: t("cancel") }, { label: "Save", primary: true, run: async () => {
+    await call("editItem", f.id, { direction: dirSel.value, who: whoI.value.trim() || null, due: dueI.value.trim() });
+    toast("Updated ✓"); refresh();
+  } }]);
+}
+
+// #3 ── command palette (Ctrl/Cmd+K): jump to a screen or run a command ──────
+const PALETTE_SCREENS = [["home", "Today"], ["priorities", "Priorities"], ["meetings", "Meetings"], ["timeline", "Timeline"], ["ledger", "Ledger"], ["mail", "Mail"], ["files", "Files"], ["habits", "Habits"], ["settings", "Settings"]];
+const PALETTE_CMDS = [["priorities", "Priority list"], ["rollup", "Project rollup"], ["who owes what to whom", "Who owes what to whom"], ["confirm", "Items to confirm"], ["voices", "Whose voices I know"], ["teach friday my voice", "Teach Friday my voice"], ["mail sync", "Sync Outlook mail"], ["record meeting", "Record a meeting"], ["followups", "All follow-ups"]];
+let paletteEl = null;
+function openPalette() {
+  if (!paletteEl) {
+    paletteEl = h("div", { class: "palette" }, h("div", { class: "palette-box" }, h("input", { class: "palette-input", "aria-label": "Command palette", placeholder: "Jump to a screen, or type a command…" }), h("ul", { class: "palette-list" })));
+    document.body.append(paletteEl);
+    const input = paletteEl.querySelector(".palette-input"), list = paletteEl.querySelector(".palette-list");
+    let items = [], sel = 0;
+    const close = () => paletteEl.classList.remove("open");
+    const run = (it) => { close(); if (it.view) go(it.view); else if (it.cmd) runCommand(it.cmd); };
+    const render = () => {
+      const q = input.value.toLowerCase().trim();
+      const screens = PALETTE_SCREENS.filter(([, l]) => l.toLowerCase().includes(q)).map(([v, l]) => ({ label: l, hint: "screen", view: v }));
+      const cmds = PALETTE_CMDS.filter(([c, l]) => l.toLowerCase().includes(q) || c.includes(q)).map(([c, l]) => ({ label: l, hint: "command", cmd: c }));
+      items = [...screens, ...cmds];
+      if (q && !items.length) items = [{ label: `Run “${input.value.trim()}”`, hint: "command", cmd: input.value.trim() }];
+      sel = 0;
+      list.replaceChildren(...items.map((it, i) => h("li", { class: i === 0 ? "sel" : "", onclick: () => run(it) }, h("span", { text: it.label }), h("span", { class: "muted small", text: it.hint }))));
+    };
+    const move = (d) => { if (!items.length) return; sel = (sel + d + items.length) % items.length; [...list.children].forEach((li, i) => li.classList.toggle("sel", i === sel)); list.children[sel] && list.children[sel].scrollIntoView({ block: "nearest" }); };
+    input.addEventListener("input", render);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown") { e.preventDefault(); move(1); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); move(-1); }
+      else if (e.key === "Enter") { e.preventDefault(); if (items[sel]) run(items[sel]); }
+      else if (e.key === "Escape") { e.preventDefault(); close(); }
+    });
+    paletteEl.addEventListener("click", (e) => { if (e.target === paletteEl) close(); });
+    paletteEl._open = () => { paletteEl.classList.add("open"); input.value = ""; render(); input.focus(); };
+  }
+  paletteEl._open();
+}
+document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K")) { e.preventDefault(); openPalette(); } });
+
+// #4 ── first-run onboarding: name now, voice next ───────────────────────────
+async function maybeOnboard(state) {
+  try { if (localStorage.getItem("friday.onboarded")) return; } catch {}
+  const done = () => { try { localStorage.setItem("friday.onboarded", "1"); } catch {} };
+  if (state && state.me && state.me.configured) { done(); return; }
+  const nameI = h("input", { placeholder: "e.g. your first name", style: "width:100%", value: (state && state.me && state.me.name) || "" });
+  dialog("Welcome to Friday", [
+    h("p", { text: "One quick thing: your name, so Friday can tell what YOU owe from what others owe you." }),
+    h("label", { class: "f" }, "Your name", nameI),
+    h("p", { class: "muted small", text: "Next, open Settings → Meeting audio and teach Friday your voice (about 20 seconds). Then it labels you by name in meetings instead of “Room”, and names other people once you’ve named them once." }),
+  ], [
+    { label: "Later", run: done },
+    { label: "Save", primary: true, run: async () => { if (nameI.value.trim()) { await call("saveSettings", { name: nameI.value.trim() }); done(); toast("Welcome aboard."); refresh(); renderHealth(); } } },
+  ]);
+}
+
+// #5 ── a toast you can undo, and a gentle setup chip ─────────────────────────
+function toastUndo(msg, onUndo) {
+  const el = $("#toast");
+  el.replaceChildren(document.createTextNode(msg + "  "), h("button", { class: "btn small", style: "margin-left:8px;pointer-events:auto", onclick: async () => { el.classList.remove("show"); try { await onUndo(); } catch {} } , text: "Undo" }));
+  el.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("show"), 6000);
+}
+async function renderHealth() {
+  let v = { enrolled: false }, st = {};
+  try { [v, st] = await Promise.all([call("voiceStatus"), call("state")]); } catch {}
+  const top = document.querySelector(".top"); if (!top) return;
+  let chip = document.getElementById("healthChip");
+  if (!chip) { chip = h("button", { class: "btn small ghost", id: "healthChip" }); const anchor = top.querySelector("#speakBtn"); anchor ? top.insertBefore(chip, anchor) : top.append(chip); }
+  const need = !(st.me && st.me.configured) ? { t: "Set your name", view: "settings" } : !v.enrolled ? { t: "Teach my voice", cmd: "teach friday my voice" } : null;
+  if (!need) { chip.hidden = true; return; }
+  chip.hidden = false; chip.title = "Finish setting Friday up"; chip.replaceChildren(document.createTextNode("⚙ " + need.t));
+  chip.onclick = () => (need.view ? go(need.view) : runCommand(need.cmd));
+}
+
 // approvals requested by Friday (machine actions from the command bar)
 F.onApprove((req) => {
   const dlg = $("#approveDlg");
@@ -714,6 +825,7 @@ F.onEvent(({ event, data }) => {
   else if (event === "open-brief") openBrief(data.event);
   else if (event === "progress") { if (data && data.label) toast(data.of > 1 ? `${data.label}: ${data.part}/${data.of}` : data.label); }
   else if (event === "meeting") { if (current === "home") refresh(); }
+  else if (event === "speakers-unnamed") nameSpeakersDialog(data);
   else if (event === "hotkey" && data.action === "speak") speak();
   else if (event === "hotkey" && data.action === "suggest") runSuggest();
   else if (event === "hotkeys") hotkeys = data;
@@ -736,5 +848,6 @@ async function loadLanguage() {
   applyLabels();
   workspaces = st.workspaces || []; workspace = st.workspace; renderSwitch();
   if (st.listening) setListening("live", st.listening.mode, st.listening.title, st.listening.startedAt);
+  return st;
 }
-loadLanguage().then(() => go("home"));
+loadLanguage().then((st) => { go("home"); renderHealth(); maybeOnboard(st); });

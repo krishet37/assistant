@@ -187,7 +187,7 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
       const items = records.listFollowUps({ status: "all", now }).filter((f) => f.sourceId === id).map(followUp);
       const a = MC.normalize(r.analysis || {});
       return {
-        id: r.id, title: r.title, date: r.date, summary: r.summary, language: r.language, attendees: a.attendees, decisions: a.decisions, discussed: a.discussed,
+        id: r.id, title: r.title, date: r.date, summary: r.summary, language: r.language, attendees: a.attendees, decisions: a.decisions, risks: a.risks, discussed: a.discussed,
         notifications: a.notifications, items, notes: MC.renderNotes(a), transcriptPath: r.transcriptPath || null,
         habitOffers: habits.forMeeting(r.title).map((h) => ({ id: h.id, label: h.label })),
       };
@@ -431,14 +431,20 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
         }
       } catch {}
       const lines = [`${event.subject || "Meeting"}${event.start ? " — " + new Date(event.start).toLocaleString("en-IN", { weekday: "short", hour: "2-digit", minute: "2-digit" }) : ""}`];
+      const stand = records.stats({ now, workspace: W });
+      if (stand.open) lines.push(`This project — ${ws.name(W)}: ${stand.open} open${stand.overdue ? `, ${stand.overdue} overdue` : ""}.`);
       for (const p of people) {
         if (p.iOwe.length) lines.push(`${profile.me().name || "I"} owe ${p.name}: ${p.iOwe.map((f) => `${f.what} (${f.timeline || f.due || "no timeline"})`).join("; ")}`);
         if (p.theyOwe.length) lines.push(`${p.name} owes ${profile.me().name || "me"}: ${p.theyOwe.map((f) => `${f.what} (${f.timeline || f.due || "no timeline"})`).join("; ")}`);
       }
       for (const m of past) { const sm = String(m.summary || ""); lines.push(`Last time (${m.date}, ${m.title}): ${sm.length > 300 ? sm.slice(0, sm.lastIndexOf(" ", 300)) + "…" : sm}`); }
       if (openFromLast.length) lines.push("Still open from last time: " + openFromLast.map((f) => `${f.direction === "mine" ? "me" : f.who}: ${f.what} (${f.timeline || f.due || "no timeline"})`).join("; "));
+      const lastRec = past[0] ? records.getRecord(past[0].id) : null;
+      const lastAn = lastRec && lastRec.analysis ? MC.normalize(lastRec.analysis) : null;
+      if (lastAn && lastAn.decisions.length) lines.push("Decided last time: " + lastAn.decisions.slice(0, 4).join("; "));
+      if (lastAn && lastAn.risks && lastAn.risks.length) lines.push("Open risks: " + lastAn.risks.slice(0, 4).map((r) => r.what).join("; "));
       for (const m of mail) lines.push(`${m.kind === "reply" ? "Mail waiting on your reply" : "Mail you're waiting on"}: ${m.subject} (${m.who})`);
-      return { event, workspace: W, people, past, openFromLast, mail, text: lines.join("\n") };
+      return { event, workspace: W, people, past, openFromLast, mail, decisions: lastAn ? lastAn.decisions : [], risks: lastAn ? lastAn.risks : [], text: lines.join("\n") };
     },
 
     async speakCommand() {
@@ -597,6 +603,7 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
       }
       return r;
     },
+    rollup() { return require("../work/projectRollup").rollup({ now }); },
     knownVoices() { try { return { people: require("../desktop/voiceRoster").names() }; } catch { return { people: [] }; } },
     forgetSpeakerVoice(name) { try { return require("../desktop/voiceRoster").forget(name); } catch { return { ok: false }; } },
 
@@ -612,6 +619,7 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
       if (/^(?:voices|known voices|whose voices? do you know|who do you know by voice)\??$/i.test(msg)) { const v = api.knownVoices(); return { lines: [{ kind: "meta", text: v.people.length ? "I recognise these voices: " + v.people.map((p) => p.name).join(", ") + '. Say "forget <name>\'s voice" to remove one.' : 'I don\'t recognise anyone by voice yet. In a meeting, say "Speaker B is <name>" and I\'ll remember them.' }] }; }
       let fv;
       if ((fv = msg.match(/^forget\s+(.+?)'?s?\s+voice$/i)) && !/^my$/i.test(fv[1].trim())) { const r = api.forgetSpeakerVoice(fv[1].trim()); return { lines: [{ kind: "meta", text: r.removed ? `Forgotten ${fv[1].trim()}'s voice.` : `I didn't have ${fv[1].trim()}'s voice saved.` }] }; }
+      if (/^(rollup|projects|project (?:rollup|summary|status)|by project|where (?:do|does) (?:things|each project) stand)\??$/i.test(msg)) { const PR = require("../work/projectRollup"); return { lines: [{ kind: "meta", text: PR.render(api.rollup()) }] }; }
       if (/^(?:what(?:'s| is| got)?|anything)\s+(?:done|kept|delivered)\s+(?:by|over|via|in)\s+(?:mail|email|e-mail)\??$|^done by mail\??$/i.test(msg)) {
         const list = api.doneByMail();
         const ME = require("../work/mailEvidence");

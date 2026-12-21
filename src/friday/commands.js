@@ -117,6 +117,11 @@ async function handle(message, cap, ctx, io) {
     showUnconfirmed(io);
     return true;
   }
+  if (/^(rollup|projects|project (?:rollup|summary|status)|by project|where do things stand)\??$/.test(low)) {
+    const PR = require("../work/projectRollup");
+    say(PR.render(PR.rollup()));
+    return true;
+  }
 
   // ── meetings ────────────────────────────────────────────────────────────
   if ((m = message.match(/^(?:hear|listen to|record)(?: a| the| my)? (?:meeting|call|lecture)(?:\s+(.+))?$/i))) {

@@ -103,7 +103,7 @@ function saveMeeting(analysis, { source = "", date = todayIso(), transcriptPath 
         direction: DIRECTIONS.includes(it.direction) ? it.direction : "mine",
         what: it.what, owner: it.owner || null, counterpart: it.counterpart || null, who: it.who || null, with: it.with || null,
         due: it.due || null, dueEnd: it.dueEnd || null, dueText: null, timeline: it.timeline || null, timelineKind: it.timelineKind || (it.due ? "date" : null), note: it.status || null,
-        channel: it.channel || null, status: it.done ? "done" : "open",
+        channel: it.channel || null, status: it.done ? "done" : "open", grounded: it.grounded !== false,
         createdAt: new Date().toISOString(), doneAt: it.done ? new Date().toISOString() : null,
       };
       state.followUps.push(fu);
@@ -273,6 +273,7 @@ function confirmReasons(f) {
   const vagueKind = !["ongoing", "immediate", "done"].includes(f.timelineKind);
   if (dir === "unassigned") r.push("no owner — who's doing this?");
   if (dir === "theirs" && !f.who && !f.owner) r.push("who owes this?");
+  if (f.grounded === false) r.push("not clearly in the transcript — check it");
   if (!f.due && vagueKind && (f.timeline || f.dueText)) r.push(`unclear date (“${f.timeline || f.dueText}”)`);
   if ([f.owner, f.counterpart, f.who].some((x) => String(x || "").split(/\s*(?:&|,)\s*/).some((p) => UNNAMED_RE.test(p.trim())))) r.push("unnamed speaker — who is it?");
   return r;

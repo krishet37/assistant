@@ -47,6 +47,19 @@ const ANALYSIS_SCHEMA = {
       },
     },
     decisions: { type: "array", items: { type: "string" }, description: "concrete decisions made; empty if none" },
+    risks: {
+      type: "array",
+      description: "risks, blockers or concerns raised; empty if none",
+      items: {
+        type: "object",
+        required: ["what"],
+        properties: {
+          what: { type: "string", description: "the risk or blocker" },
+          owner: { type: "string", description: "who raised it or owns mitigating it, if named (\"me\" for the user)" },
+          mitigation: { type: "string", description: "the mitigation or next step, if stated" },
+        },
+      },
+    },
     actionItems: {
       type: "array",
       description: "things someone must DO. Only ones the transcript actually implies.",
@@ -174,7 +187,7 @@ async function analyze(transcript, opts = {}) {
   const parts = splitTranscript(transcript, opts.chunkChars || chunkSize());
   const onProgress = opts.onProgress || (() => {});
   if (parts.length === 1) {
-    const a = normalize(await analyzeOne(parts[0], { llm, today, lang, context: opts.context }));
+    const a = groundItems(canonicalizePeople(normalize(await analyzeOne(parts[0], { llm, today, lang, context: opts.context }))), transcript);
     return { ...a, language: lang, parts: 1 };
   }
   const results = [];
@@ -191,7 +204,7 @@ async function analyze(transcript, opts = {}) {
     });
     if (m && m.summary) { merged.summary = m.summary; merged.title = m.title || merged.title; }
   } catch {}
-  return { ...merged, language: lang, parts: parts.length };
+  return { ...groundItems(canonicalizePeople(merged), transcript), language: lang, parts: parts.length };
 }
 
 // Merge per-part analyses: union, with near-duplicate items collapsed (the
@@ -215,6 +228,7 @@ function mergeAnalyses(list) {
     attendees: uniq(all("attendees"), (p) => key(p.name)),
     discussed: uniq(all("discussed"), (d) => key(d.topic)),
     decisions: uniq(all("decisions"), (d) => key(d)),
+    risks: uniq(all("risks"), (r) => key(r && r.what)),
     actionItems: uniq(all("actionItems"), (x) => key(x.what), filled),
     notifications: uniq(all("notifications"), (n) => key(n.who) + "|" + key(n.what), filled),
     followUps: uniq(all("followUps"), (f) => key(f.what), filled),
@@ -255,6 +269,7 @@ function normalize(r = {}) {
     attendees: arr(r.attendees).filter((p) => p && p.name),
     discussed: arr(r.discussed),
     decisions: arr(r.decisions),
+    risks: arr(r.risks).map((x) => (typeof x === "string" ? { what: x, owner: null, mitigation: null } : { what: x.what, owner: x.owner || null, mitigation: x.mitigation || null })).filter((x) => x.what),
     actionItems: arr(r.actionItems).map((x) => {
       let due = cleanDate(x.due), timeline = x.timeline || null, kind = x.timelineKind || null, done = !!x.done;
       if (timeline && !kind) { const t = require("./dates").parseTimeline(timeline); kind = t.kind; if (!due) due = t.due; if (t.kind === "done") done = true; }
@@ -295,6 +310,11 @@ function renderNotes(a = {}) {
   if (a.decisions.length) {
     L.push("Decisions:");
     a.decisions.forEach((d) => L.push(`  - ${d}`));
+    L.push("");
+  }
+  if (a.risks && a.risks.length) {
+    L.push("Risks / blockers:");
+    a.risks.forEach((r) => L.push(`  ⚠ ${r.what}${r.owner ? ` (${r.owner})` : ""}${r.mitigation ? ` — ${r.mitigation}` : ""}`));
     L.push("");
   }
   if (a.actionItems.length) {
@@ -340,7 +360,7 @@ function toFollowUps(a = {}) {
     items.push({
       kind: "action", direction: dir, what: x.what, owner: dir === "mine" ? "me" : clean(x.owner), counterpart: dir === "theirs" ? "me" : clean(x.owedTo),
       who: other(dir, x.owner, x.owedTo), with: dir === "mine" && co.length ? co.join(" & ") : null, due: x.due || null, dueEnd: x.dueEnd || null,
-      timeline: x.timeline || null, timelineKind: x.timelineKind || null, done: !!x.done, status: x.status || null,
+      timeline: x.timeline || null, timelineKind: x.timelineKind || null, done: !!x.done, status: x.status || null, grounded: x.grounded !== false,
     });
   }
   for (const n of a.notifications) {
@@ -368,4 +388,38 @@ function toCalendarEvents(a = {}, { remindMinutes = 1440 } = {}) {
   return events;
 }
 
-module.exports = { ownersOf, analyze, renderNotes, toFollowUps, toCalendarEvents, normalize, direction, mergeAnalyses, splitTranscript, chunkSize, ANALYSIS_SCHEMA };
+// ── agent: sharpen the extraction (deterministic, no extra model call) ──────
+// Unify a bare first name against a full attendee name ("Priya" -> "Priya Shah")
+// so one person isn't split across the ledger. Only when the first name maps to
+// exactly ONE attendee; ambiguous or unknown names are left exactly as written.
+function canonicalizePeople(a = {}) {
+  const at = (a.attendees || []).map((p) => String(p.name || "").trim()).filter((n) => n && !profile.isMe(n));
+  const byFirst = new Map();
+  for (const full of at) { const f = full.toLowerCase().split(/\s+/)[0]; if (!byFirst.has(f)) byFirst.set(f, new Set()); byFirst.get(f).add(full); }
+  const one = (p) => {
+    const exact = at.find((n) => n.toLowerCase() === p.toLowerCase());
+    if (exact) return exact;
+    const set = byFirst.get(p.toLowerCase());
+    return set && set.size === 1 ? [...set][0] : p;
+  };
+  const canon = (name) => {
+    if (!name || profile.isMe(name)) return name;
+    return String(name).split(/\s*(?:&|,|\/|\band\b|\+)\s*/i).map((x) => x.trim()).filter(Boolean).map(one).join(" & ");
+  };
+  const mapItems = (arr, keys) => (arr || []).map((x) => { const y = { ...x }; for (const k of keys) if (y[k]) y[k] = canon(y[k]); return y; });
+  return { ...a, actionItems: mapItems(a.actionItems, ["owner", "owedTo"]), notifications: mapItems(a.notifications, ["who", "by"]), followUps: mapItems(a.followUps, ["owner"]) };
+}
+
+// A light hallucination guard: an action item whose distinctive words barely
+// appear in the transcript is flagged grounded:false, so the ledger asks you to
+// confirm it instead of trusting it. Deterministic — the honest kind of "verify".
+const GROUND_STOP = new Set("the a an and or of to for with in on at by is are be will shall from this that these those we you your our they them it as do does done need needs should would could please kindly also then than into over about".split(" "));
+function contentWords(s) { return (String(s || "").toLowerCase().match(/[\p{L}]{4,}/gu) || []).filter((w) => !GROUND_STOP.has(w)); }
+function groundItems(a = {}, transcript = "") {
+  const hay = String(transcript || "").toLowerCase();
+  if (!hay) return a;
+  const ok = (what) => { const w = contentWords(what); if (w.length < 2) return true; return w.filter((x) => hay.includes(x)).length / w.length >= 0.5; };
+  return { ...a, actionItems: (a.actionItems || []).map((x) => ({ ...x, grounded: ok(x.what) })) };
+}
+
+module.exports = { ownersOf, analyze, renderNotes, toFollowUps, toCalendarEvents, normalize, direction, mergeAnalyses, splitTranscript, chunkSize, canonicalizePeople, groundItems, ANALYSIS_SCHEMA };
