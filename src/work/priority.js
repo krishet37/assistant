@@ -64,6 +64,11 @@ function scoreItem(f, cfg = {}) {
   const age = Math.min(Math.max(0, Math.floor(f.daysOpen || 0)), 60);
   if (age) factors.push({ label: `${age}d open`, points: age });
 
+  // 6) at risk — due soon but it has been sitting open for a while (not started)
+  if ((bucket === "soon" || bucket === "today") && age >= 7) factors.push({ label: "at risk", points: 35 });
+  // 7) blocking you — a late thing someone owes YOU is holding up your side
+  if (dir === "theirs" && bucket === "overdue") factors.push({ label: "blocking you", points: 15 });
+
   const score = factors.reduce((a, x) => a + x.points, 0);
   const why = factors.slice().sort((a, b) => b.points - a.points).slice(0, 3).map((x) => x.label).join(" · ");
   return { score, bucket, factors, why };

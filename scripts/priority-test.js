@@ -94,5 +94,18 @@ T("ongoing items sink to the bottom like undated", () => {
   assert.deepStrictEqual(names(P.rank(items, { today: TODAY })), ["later", "ongoing"]);
 });
 
+// ── at-risk & blocker-aware (power upgrade) ─────────────────────────────────
+T("a due-soon item that has sat open for a while is marked at risk and ranks higher", () => {
+  const items = [fu({ what: "fresh", due: "2026-12-16", daysOpen: 0 }), fu({ what: "aged", due: "2026-12-16", daysOpen: 12 })];
+  const out = P.rank(items, { today: TODAY });
+  assert.deepStrictEqual(out.map((x) => x.what), ["aged", "fresh"]);
+  assert.ok(out[0].factors.some((f) => /at risk/.test(f.label)));
+});
+T("a late item owed to you is flagged as blocking you", () => {
+  const f = fu({ what: "their deck", direction: "theirs", who: "Dana", owner: "Dana", due: "2026-12-10" });
+  const s = P.scoreItem(f, { today: TODAY });
+  assert.ok(s.factors.some((x) => /blocking you/.test(x.label)));
+});
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

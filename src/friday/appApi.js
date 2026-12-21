@@ -605,6 +605,28 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
       return r;
     },
     rollup() { return require("../work/projectRollup").rollup({ now }); },
+    weeklyReport() { return require("../work/weeklyReport").report({ now }); },
+    dossier(name) { return require("../work/personDossier").dossier(name, { now }); },
+    // Mail → ledger: proposed commitments from recent mail (needs a prior sync).
+    scanMailActions() {
+      let cache = null; try { cache = outlook.load(); } catch {}
+      if (!cache) return { synced: false, items: [] };
+      return { synced: true, items: require("../work/mailActions").scan(cache, { isMe: (x) => profile.isMe(x) }) };
+    },
+    addMailActions(items = []) {
+      let added = 0;
+      for (const it of items) { const r = records.addFollowUp({ direction: it.direction, who: it.who || null, what: it.what, due: it.timeline || it.due || null, source: "mail" }); if (r && !r.error && !r.duplicate) added++; }
+      return { added };
+    },
+    // Batch chase: draft + save an Outlook reminder for everyone overdue owing you.
+    async chaseAll() {
+      const overdue = records.listFollowUps({ direction: "theirs", status: "open", now }).filter((f) => f.when === "overdue");
+      let saved = 0; const people = [];
+      for (const f of overdue.slice(0, 20)) {
+        try { const d = await api.chaseDraft(f.id); const s = await api.saveDraft({ to: d.to, subject: d.subject, body: d.body }); if (s && s.ok) { saved++; people.push(f.who || "someone"); } } catch {}
+      }
+      return { attempted: overdue.length, saved, people };
+    },
     knownVoices() { try { return { people: require("../desktop/voiceRoster").names() }; } catch { return { people: [] }; } },
     forgetSpeakerVoice(name) { try { return require("../desktop/voiceRoster").forget(name); } catch { return { ok: false }; } },
 
@@ -621,6 +643,11 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
       let fv;
       if ((fv = msg.match(/^forget\s+(.+?)'?s?\s+voice$/i)) && !/^my$/i.test(fv[1].trim())) { const r = api.forgetSpeakerVoice(fv[1].trim()); return { lines: [{ kind: "meta", text: r.removed ? `Forgotten ${fv[1].trim()}'s voice.` : `I didn't have ${fv[1].trim()}'s voice saved.` }] }; }
       if (/^(rollup|projects|project (?:rollup|summary|status)|by project|where (?:do|does) (?:things|each project) stand)\??$/i.test(msg)) { const PR = require("../work/projectRollup"); return { lines: [{ kind: "meta", text: PR.render(api.rollup()) }] }; }
+      if (/^(weekly(?: status)?(?: report)?|status report|weekly summary|what did i (?:get )?done this week)\??$/i.test(msg)) { const WR = require("../work/weeklyReport"); return { lines: [{ kind: "meta", text: WR.render(api.weeklyReport()) }] }; }
+      let dm;
+      if ((dm = msg.match(/^(?:prep(?: for)?|dossier(?: for)?|about|1:1 with|one[- ]on[- ]one with|brief me on)\s+(.{1,40}?)\??$/i))) { const PD = require("../work/personDossier"); return { lines: [{ kind: "meta", text: PD.render(api.dossier(dm[1].trim())) }] }; }
+      if (/^(scan mail|find actions?(?: in| from) mail|mail actions?|pull actions? from mail)\??$/i.test(msg)) { const r = api.scanMailActions(); if (!r.synced) return { lines: [{ kind: "meta", text: 'Mail isn\'t synced — say "mail sync" first.' }] }; if (!r.items.length) return { lines: [{ kind: "meta", text: "No clear commitments found in recent mail." }] }; const add = api.addMailActions(r.items); return { lines: [{ kind: "meta", text: `Found ${r.items.length} commitment(s) in mail; added ${add.added} to the ledger. These are a best guess — edit or close any that aren't right.` }] }; }
+      if (/^(chase all(?: overdue)?|chase everyone|nudge everyone)\??$/i.test(msg)) { const r = await api.chaseAll(); return { lines: [{ kind: "meta", text: r.saved ? `Drafted ${r.saved} reminder(s) in Outlook → Drafts (${[...new Set(r.people)].join(", ")}). Review and send each yourself.` : r.attempted ? "Couldn't draft the reminders (needs the AI model + Outlook)." : "Nobody is overdue owing you anything right now." }] }; }
       if (/^(?:what(?:'s| is| got)?|anything)\s+(?:done|kept|delivered)\s+(?:by|over|via|in)\s+(?:mail|email|e-mail)\??$|^done by mail\??$/i.test(msg)) {
         const list = api.doneByMail();
         const ME = require("../work/mailEvidence");

@@ -122,6 +122,26 @@ async function handle(message, cap, ctx, io) {
     say(PR.render(PR.rollup()));
     return true;
   }
+  if (/^(weekly(?: status)?(?: report)?|status report|weekly summary|what did i (?:get )?done this week)\??$/.test(low)) {
+    const WR = require("../work/weeklyReport");
+    say(WR.render(WR.report()));
+    return true;
+  }
+  if ((m = message.match(/^(?:prep(?: for)?|dossier(?: for)?|1:1 with|one on one with|brief me on)\s+(.{1,40}?)\??$/i))) {
+    const PD = require("../work/personDossier");
+    say(PD.render(PD.dossier(m[1].trim())));
+    return true;
+  }
+  if (/^(scan mail|find actions?(?: in| from) mail|mail actions?|pull actions? from mail)\??$/.test(low)) {
+    let cache = null; try { cache = outlook.load(); } catch {}
+    if (!cache) { meta('mail isn\'t synced — say "mail sync" first'); return true; }
+    const items = require("../work/mailActions").scan(cache, { isMe: (x) => profile.isMe(x) });
+    if (!items.length) { say("no clear commitments found in recent mail."); return true; }
+    let added = 0;
+    for (const it of items) { const r = records.addFollowUp({ direction: it.direction, who: it.who || null, what: it.what, due: it.timeline || it.due || null, source: "mail" }); if (r && !r.error && !r.duplicate) added++; }
+    say(`found ${items.length} commitment(s) in mail; added ${added} to the ledger (a best guess — edit or close any that aren't right).`);
+    return true;
+  }
 
   // ── meetings ────────────────────────────────────────────────────────────
   if ((m = message.match(/^(?:hear|listen to|record)(?: a| the| my)? (?:meeting|call|lecture)(?:\s+(.+))?$/i))) {
