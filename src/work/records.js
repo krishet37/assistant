@@ -286,6 +286,29 @@ function listUnconfirmed({ workspace = null, now = () => new Date() } = {}) {
     .map((f) => ({ ...f, confirm: confirmReasons(f) }))
     .filter((f) => f.confirm.length);
 }
+// Keep the live store small and fast: move items closed long ago to a cold
+// archive file next to it. Archived items leave listFollowUps (they're done and
+// old); the archive is there if ever needed. Runs quietly at startup.
+function archiveFilePath() { return filePath().replace(/\.json$/i, "") + ".archive.json"; }
+function archiveClosed({ days = 90, now = new Date() } = {}) {
+  const cutoff = now.getTime() - days * 86400000;
+  return mutate((state) => {
+    const keep = [], cold = [];
+    for (const f of state.followUps) {
+      const old = f.status === "done" && f.doneAt && Date.parse(f.doneAt) < cutoff;
+      (old ? cold : keep).push(f);
+    }
+    if (!cold.length) return { archived: 0 };
+    state.followUps = keep;
+    const af = archiveFilePath();
+    let arch = [];
+    try { const j = JSON.parse(fs.readFileSync(af, "utf8")); if (Array.isArray(j)) arch = j; } catch {}
+    arch.push(...cold);
+    writeJson(af, arch);
+    return { archived: cold.length };
+  });
+}
+
 function confirmFollowUp(idPart) {
   return mutate((state) => {
     const r = find(state, idPart);
@@ -510,4 +533,4 @@ function listTrash({ now = new Date() } = {}) {
     .sort((a, b) => (a.trashedAt < b.trashedAt ? 1 : -1));
 }
 
-module.exports = { renamePerson, unnamedPeople, syncMail, snooze, unsnooze, editFollowUp, renameRecord, trashRecord, restoreRecord, deleteForever, listTrash, similar, upsertTracker, whoOwesWhom, saveMeeting, addFollowUp, addMailFollowUp, listFollowUps, listUnconfirmed, confirmFollowUp, confirmReasons, markDone, reopen, getFollowUp, listRecords, getRecord, lastMeeting, stats, filePath, normalizeDue, DIRECTIONS };
+module.exports = { renamePerson, unnamedPeople, syncMail, snooze, unsnooze, editFollowUp, renameRecord, trashRecord, restoreRecord, deleteForever, listTrash, similar, upsertTracker, whoOwesWhom, saveMeeting, addFollowUp, addMailFollowUp, listFollowUps, listUnconfirmed, confirmFollowUp, confirmReasons, archiveClosed, markDone, reopen, getFollowUp, listRecords, getRecord, lastMeeting, stats, filePath, normalizeDue, DIRECTIONS };

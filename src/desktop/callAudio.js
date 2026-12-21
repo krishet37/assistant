@@ -219,6 +219,9 @@ function createCallTranscriber({ dir, onText, onState = () => {}, meName = "Me",
       for (const ch of ["me", "them"]) {
         const s = dz[ch].speakers().find((x) => x.label.toLowerCase() === String(label).toLowerCase());
         if (!s) continue;
+        // don't poison the roster from one short burst (or a shaky early print);
+        // a reliable voiceprint needs a couple of real turns.
+        if ((s.turns || 0) < 2) return { ok: false, error: "not enough from this speaker yet to recognise them reliably — name them again next time" };
         const r = require("./voiceRoster").remember(name, dz[ch].printOf(s.key));
         if (r.ok && s.label.toLowerCase() !== String(name).toLowerCase()) dz[ch].rename(s.key, name);
         return r;

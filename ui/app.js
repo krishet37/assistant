@@ -634,7 +634,7 @@ function openPalette() {
   }
   paletteEl._open();
 }
-document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K")) { e.preventDefault(); openPalette(); } });
+document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K") && !document.querySelector("dialog[open]")) { e.preventDefault(); openPalette(); } });
 
 // #4 ── first-run onboarding: name now, voice next ───────────────────────────
 async function maybeOnboard(state) {
@@ -850,4 +850,9 @@ async function loadLanguage() {
   if (st.listening) setListening("live", st.listening.mode, st.listening.title, st.listening.startedAt);
   return st;
 }
+// An error that escapes a handler shouldn't leave the window silently stuck —
+// surface it (call() already toasts the errors it catches).
+window.addEventListener("error", (e) => { try { toast("Something went wrong: " + ((e && e.message) || "unknown")); } catch {} });
+window.addEventListener("unhandledrejection", (e) => { try { toast("Something went wrong: " + ((e && e.reason && (e.reason.message || e.reason)) || "unknown")); } catch {} });
+
 loadLanguage().then((st) => { go("home"); renderHealth(); maybeOnboard(st); });

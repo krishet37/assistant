@@ -174,9 +174,17 @@ const MERGE_SCHEMA = {
   properties: { title: { type: "string" }, summary: { type: "string", description: "3-6 sentences covering the WHOLE meeting" } },
 };
 
+// Guard against a pathological paste (a whole mailbox dump, a stuck recorder):
+// beyond this many characters a local model would make hundreds of chunk calls
+// and never finish. Trim to the cap; the summary says it was shortened.
+const MAX_TRANSCRIPT = Number(process.env.FRIDAY_MAX_TRANSCRIPT_CHARS) || 500000;
+function capTranscript(text, max = MAX_TRANSCRIPT) { const s = String(text || ""); return s.length > max ? s.slice(0, max) : s; }
+
 async function analyze(transcript, opts = {}) {
   const llm = opts.llm || require("../llm/client");
   if (typeof transcript !== "string" || !transcript.trim()) throw new Error("a transcript is required");
+  const wasLong = transcript.length > MAX_TRANSCRIPT;
+  transcript = capTranscript(transcript);
   const today = opts.today || localDate();
   // A written MoM with an action-item table is read exactly, without a model.
   if (opts.mom !== false) {
@@ -188,7 +196,7 @@ async function analyze(transcript, opts = {}) {
   const onProgress = opts.onProgress || (() => {});
   if (parts.length === 1) {
     const a = groundItems(canonicalizePeople(normalize(await analyzeOne(parts[0], { llm, today, lang, context: opts.context }))), transcript);
-    return { ...a, language: lang, parts: 1 };
+    return { ...a, language: lang, parts: 1, truncated: wasLong };
   }
   const results = [];
   for (let i = 0; i < parts.length; i++) {
@@ -204,7 +212,7 @@ async function analyze(transcript, opts = {}) {
     });
     if (m && m.summary) { merged.summary = m.summary; merged.title = m.title || merged.title; }
   } catch {}
-  return { ...groundItems(canonicalizePeople(merged), transcript), language: lang, parts: parts.length };
+  return { ...groundItems(canonicalizePeople(merged), transcript), language: lang, parts: parts.length, truncated: wasLong };
 }
 
 // Merge per-part analyses: union, with near-duplicate items collapsed (the
@@ -415,11 +423,22 @@ function canonicalizePeople(a = {}) {
 // confirm it instead of trusting it. Deterministic — the honest kind of "verify".
 const GROUND_STOP = new Set("the a an and or of to for with in on at by is are be will shall from this that these those we you your our they them it as do does done need needs should would could please kindly also then than into over about".split(" "));
 function contentWords(s) { return (String(s || "").toLowerCase().match(/[\p{L}]{4,}/gu) || []).filter((w) => !GROUND_STOP.has(w)); }
+// How much of the letters in a string are Latin (A–Z). Word-overlap grounding
+// only makes sense when both sides share that script.
+function latinRatio(s) {
+  const letters = String(s || "").match(/\p{L}/gu) || [];
+  if (!letters.length) return 1;
+  return (String(s).match(/[A-Za-z]/g) || []).length / letters.length;
+}
 function groundItems(a = {}, transcript = "") {
   const hay = String(transcript || "").toLowerCase();
   if (!hay) return a;
-  const ok = (what) => { const w = contentWords(what); if (w.length < 2) return true; return w.filter((x) => hay.includes(x)).length / w.length >= 0.5; };
+  // A Hindi / Devanagari (or other non-Latin) transcript shares no words with an
+  // English-phrased action item, so overlap would wrongly flag EVERY item. Only
+  // second-guess items when both the transcript and the item are Latin-script.
+  if (latinRatio(hay) < 0.6) return a;
+  const ok = (what) => { if (latinRatio(what) < 0.6) return true; const w = contentWords(what); if (w.length < 2) return true; return w.filter((x) => hay.includes(x)).length / w.length >= 0.5; };
   return { ...a, actionItems: (a.actionItems || []).map((x) => ({ ...x, grounded: ok(x.what) })) };
 }
 
-module.exports = { ownersOf, analyze, renderNotes, toFollowUps, toCalendarEvents, normalize, direction, mergeAnalyses, splitTranscript, chunkSize, canonicalizePeople, groundItems, ANALYSIS_SCHEMA };
+module.exports = { ownersOf, analyze, renderNotes, toFollowUps, toCalendarEvents, normalize, direction, mergeAnalyses, splitTranscript, chunkSize, canonicalizePeople, groundItems, capTranscript, ANALYSIS_SCHEMA };

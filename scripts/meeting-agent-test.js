@@ -59,6 +59,21 @@ T("a one-word item isn't second-guessed", () => {
   assert.strictEqual(a.actionItems[0].grounded, true);
 });
 
+T("grounding does NOT second-guess a Hindi / Devanagari transcript", () => {
+  const a = MC.groundItems({ actionItems: [{ what: "migrate the database to Postgres" }] }, "हम कल तक रिपोर्ट भेज देंगे और वेंडर से बात करेंगे");
+  assert.notStrictEqual(a.actionItems[0].grounded, false); // not flagged (would be noise)
+});
+T("a Hindi-phrased item on an English transcript isn't flagged", () => {
+  const a = MC.groundItems({ actionItems: [{ what: "रिपोर्ट भेजना" }] }, TX);
+  assert.notStrictEqual(a.actionItems[0].grounded, false);
+});
+
+// ── pathological input cap ──────────────────────────────────────────────────
+T("capTranscript trims an over-long transcript", () => {
+  assert.strictEqual(MC.capTranscript("x".repeat(100), 10).length, 10);
+  assert.strictEqual(MC.capTranscript("short", 10), "short");
+});
+
 // ── the grounding flag feeds the confirm pass ───────────────────────────────
 T("a not-grounded item earns a confirm reason", () => {
   const r = records.confirmReasons({ direction: "mine", owner: "me", who: "Dana", due: "2026-12-20", timelineKind: "date", grounded: false });

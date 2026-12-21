@@ -45,6 +45,7 @@ const ENROL_SCRIPT = "Hi, this is my normal speaking voice. I'm reading this so 
 function createAppApi({ cap, emit = () => {}, approve = async () => false, listenImpl = require("../desktop/listen"), now = () => new Date() } = {}) {
   let live = null; // { mode, title, startedAt, handle, transcript }
   let lastMeeting = null; // the meeting just stopped: its speakers can still be renamed
+  try { records.archiveClosed(); } catch {} // keep the live ledger small + fast
   const history = [];
   const configured = () => llmClient.isConfigured();
   const lastMail = { needsReply: [], waitingOn: [] };

@@ -110,7 +110,7 @@ async function handle(message, cap, ctx, io) {
   if ((m = message.match(/^confirm\s+(all|.+)$/i))) {
     if (/^all$/i.test(m[1].trim())) { const items = records.listUnconfirmed({ workspace: ws.current() }); items.forEach((f) => records.confirmFollowUp(f.id)); say(`confirmed ${items.length} item(s).`); return true; }
     const r = records.confirmFollowUp(m[1].trim());
-    if (r.error) meta(r.error); else say(`confirmed: "${r.followUp.what}".`);
+    if (r.error) meta(r.error + ' — tip: run "confirm" to see the ids, or "confirm all"'); else say(`confirmed: "${r.followUp.what}".`);
     return true;
   }
   if (/^(confirm|review|to confirm|unconfirmed|needs? (a )?check|what needs checking)\??$/.test(low)) {

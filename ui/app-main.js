@@ -14,6 +14,9 @@
 //   windows are blocked; the page's CSP allows only its own files).
 
 require("dotenv").config({ quiet: true, path: require("path").join(__dirname, "..", ".env") });
+// A stray async error must never silently freeze the app: log it and keep running.
+process.on("unhandledRejection", (e) => { try { console.error("[friday] unhandledRejection:", (e && e.stack) || e); } catch {} });
+process.on("uncaughtException", (e) => { try { console.error("[friday] uncaughtException:", (e && e.stack) || e); } catch {} });
 const { app, BrowserWindow, ipcMain, globalShortcut, Tray, Menu, nativeImage, dialog, shell, Notification } = require("electron");
 const path = require("path");
 const zlib = require("zlib");
