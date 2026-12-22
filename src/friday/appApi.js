@@ -665,12 +665,19 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
       return { written, skipped, dir };
     },
     mergeItems(keepId, dropId) { const r = records.mergeFollowUps(keepId, dropId); if (r.error) throw new Error(r.error); return r; },
+    // Recurring-meeting carry-over: action items that keep reappearing across a
+    // series (the same meeting title over time) and are STILL open, worst first,
+    // flagging any whose due date is slipping. Read-only over saved meetings.
+    series({ workspace = null } = {}) {
+      return require("../work/meetingSeries").fromRecords(records.listRecords({ workspace }));
+    },
     // A one-line "what needs you today" for a daily nudge / notification.
     dailySummary() {
       const s = records.stats({ now });
       let meetings = 0; try { const m = mailNow(); meetings = m ? m.calendar.today.length : 0; } catch {}
-      const bits = [s.overdue ? `${s.overdue} overdue` : null, s.today ? `${s.today} due today` : null, meetings ? `${meetings} meeting${meetings === 1 ? "" : "s"}` : null].filter(Boolean);
-      return { line: bits.length ? bits.join(" · ") : "nothing due — you're all clear", overdue: s.overdue, today: s.today, meetings };
+      let slipping = 0; try { slipping = api.series().reduce((n, x) => n + (x.slipped ? x.slipped.length : 0), 0); } catch {}
+      const bits = [s.overdue ? `${s.overdue} overdue` : null, s.today ? `${s.today} due today` : null, meetings ? `${meetings} meeting${meetings === 1 ? "" : "s"}` : null, slipping ? `${slipping} slipping` : null].filter(Boolean);
+      return { line: bits.length ? bits.join(" · ") : "nothing due — you're all clear", overdue: s.overdue, today: s.today, meetings, slipping };
     },
     knownVoices() { try { return { people: require("../desktop/voiceRoster").names() }; } catch { return { people: [] }; } },
     forgetSpeakerVoice(name) { try { return require("../desktop/voiceRoster").forget(name); } catch { return { ok: false }; } },
@@ -689,6 +696,7 @@ function createAppApi({ cap, emit = () => {}, approve = async () => false, liste
       if ((fv = msg.match(/^forget\s+(.+?)'?s?\s+voice$/i)) && !/^my$/i.test(fv[1].trim())) { const r = api.forgetSpeakerVoice(fv[1].trim()); return { lines: [{ kind: "meta", text: r.removed ? `Forgotten ${fv[1].trim()}'s voice.` : `I didn't have ${fv[1].trim()}'s voice saved.` }] }; }
       if (/^(rollup|projects|project (?:rollup|summary|status)|by project|where (?:do|does) (?:things|each project) stand)\??$/i.test(msg)) { const PR = require("../work/projectRollup"); return { lines: [{ kind: "meta", text: PR.render(api.rollup()) }] }; }
       if (/^(weekly(?: status)?(?: report)?|status report|weekly summary|what did i (?:get )?done this week)\??$/i.test(msg)) { const WR = require("../work/weeklyReport"); return { lines: [{ kind: "meta", text: WR.render(api.weeklyReport()) }] }; }
+      if (/^(?:carry[- ]?overs?|carried[- ]over|recurring(?: items?)?|slipping|what(?:'s| is)? slipping|what keeps (?:slipping|coming up|carrying over)|loose ends(?: across meetings)?)\??$/i.test(msg)) { const MSE = require("../work/meetingSeries"); const d = api.series(); return { lines: [{ kind: "meta", text: MSE.render(d) }], series: d }; }
       let dm;
       if ((dm = msg.match(/^(?:prep(?: for)?|dossier(?: for)?|about|1:1 with|one[- ]on[- ]one with|brief me on)\s+(.{1,40}?)\??$/i))) { const PD = require("../work/personDossier"); return { lines: [{ kind: "meta", text: PD.render(api.dossier(dm[1].trim())) }] }; }
       if (/^(scan mail|find actions?(?: in| from) mail|mail actions?|pull actions? from mail)\??$/i.test(msg)) { const r = api.scanMailActions(); if (!r.synced) return { lines: [{ kind: "meta", text: 'Mail isn\'t synced — say "mail sync" first.' }] }; if (!r.items.length) return { lines: [{ kind: "meta", text: "No clear commitments found in recent mail." }] }; const add = api.addMailActions(r.items); return { lines: [{ kind: "meta", text: `Found ${r.items.length} commitment(s) in mail; added ${add.added} to the ledger. These are a best guess — edit or close any that aren't right.` }] }; }

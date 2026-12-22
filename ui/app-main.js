@@ -196,7 +196,7 @@ function startDailyChores() {
   const profile = require("../src/friday/profile");
   const DAY = 24 * 3600 * 1000;
   const backup = () => { try { const last = profile.load().lastBackup; if (!last || Date.now() - Date.parse(last) > 23 * 3600 * 1000) { const r = require("../src/work/backup").backupNow(); if (r && r.ok) profile.save({ lastBackup: new Date().toISOString() }); } } catch {} };
-  const summary = () => { try { const sum = api.dailySummary(); if (Notification.isSupported() && (sum.overdue || sum.today || sum.meetings)) new Notification({ title: "Friday — today", body: sum.line }).show(); } catch {} };
+  const summary = () => { try { const sum = api.dailySummary(); if (Notification.isSupported() && (sum.overdue || sum.today || sum.meetings || sum.slipping)) new Notification({ title: "Friday — today", body: sum.line }).show(); } catch {} };
   // Back up soon after launch; show the summary at ~9:00 local, then daily.
   setTimeout(backup, 8000); setInterval(backup, DAY);
   const now = new Date(), next = new Date(now); next.setHours(9, 0, 0, 0); if (next <= now) next.setDate(next.getDate() + 1);

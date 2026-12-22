@@ -129,4 +129,14 @@ function render(d) {
   return L.join("\n");
 }
 
-module.exports = { seriesKey, groupSeries, clusters, carryover, cadenceDays, digest, render };
+// Convenience: build the digest straight from saved meeting records
+// (records.listRecords()). Non-meeting records and ones with no analysis are
+// skipped, so callers don't re-derive the { title, date, analysis } shape.
+function fromRecords(recs) {
+  const meetings = (recs || [])
+    .filter((r) => r && r.kind === "meeting" && r.analysis)
+    .map((r) => ({ title: r.title, date: String(r.date || r.createdAt || "").slice(0, 10), analysis: r.analysis }));
+  return digest(meetings);
+}
+
+module.exports = { seriesKey, groupSeries, clusters, carryover, cadenceDays, digest, render, fromRecords };

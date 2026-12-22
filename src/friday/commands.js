@@ -173,6 +173,11 @@ async function handle(message, cap, ctx, io) {
     say(WR.render(WR.report()));
     return true;
   }
+  if (/^(carry[- ]?overs?|carried[- ]over|recurring(?: items?)?|slipping|what(?:'s| is)? slipping|what keeps (?:slipping|coming up|carrying over)|loose ends(?: across meetings)?)\??$/.test(low)) {
+    const MSE = require("../work/meetingSeries");
+    say(MSE.render(MSE.fromRecords(require("../work/records").listRecords())));
+    return true;
+  }
   if ((m = message.match(/^(?:prep(?: for)?|dossier(?: for)?|1:1 with|one on one with|brief me on)\s+(.{1,40}?)\??$/i))) {
     const PD = require("../work/personDossier");
     say(PD.render(PD.dossier(m[1].trim())));

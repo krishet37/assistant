@@ -614,7 +614,7 @@ function quickFixDialog(f) {
 
 // #3 ── command palette (Ctrl/Cmd+K): jump to a screen or run a command ──────
 const PALETTE_SCREENS = [["home", "Today"], ["priorities", "Priorities"], ["meetings", "Meetings"], ["timeline", "Timeline"], ["ledger", "Ledger"], ["mail", "Mail"], ["files", "Files"], ["habits", "Habits"], ["settings", "Settings"]];
-const PALETTE_CMDS = [["priorities", "Priority list"], ["rollup", "Project rollup"], ["weekly report", "Weekly status report"], ["scan mail", "Find actions in mail"], ["chase all overdue", "Chase everyone overdue"], ["backup now", "Back up my data"], ["health", "Setup health"], ["export eval", "Export corrections as eval"], ["who owes what to whom", "Who owes what to whom"], ["confirm", "Items to confirm"], ["voices", "Whose voices I know"], ["teach friday my voice", "Teach Friday my voice"], ["mail sync", "Sync Outlook mail"], ["record meeting", "Record a meeting"], ["followups", "All follow-ups"]];
+const PALETTE_CMDS = [["priorities", "Priority list"], ["rollup", "Project rollup"], ["weekly report", "Weekly status report"], ["what's slipping", "What's slipping across meetings"], ["scan mail", "Find actions in mail"], ["chase all overdue", "Chase everyone overdue"], ["backup now", "Back up my data"], ["health", "Setup health"], ["export eval", "Export corrections as eval"], ["who owes what to whom", "Who owes what to whom"], ["confirm", "Items to confirm"], ["voices", "Whose voices I know"], ["teach friday my voice", "Teach Friday my voice"], ["mail sync", "Sync Outlook mail"], ["record meeting", "Record a meeting"], ["followups", "All follow-ups"]];
 let paletteEl = null;
 function openPalette() {
   if (!paletteEl) {

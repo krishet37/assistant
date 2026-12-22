@@ -45,7 +45,7 @@ const dueLabel = (iso, today) => (!iso ? "" : String(iso).slice(0, 10) === today
 //   followups: a followupDigest.digest() object
 //   mail     : a mailInsights.analyze() result (or null)
 //   recap    : [string] or [{ at, preview }] (screenMemory.timeline)
-function compose({ now = () => new Date(), calendar = [], followups = null, mail = null, mailExpected = false, health = null, anomalies = [], recap = [] } = {}) {
+function compose({ now = () => new Date(), calendar = [], followups = null, mail = null, mailExpected = false, health = null, anomalies = [], recap = [], series = [] } = {}) {
   const d = now();
   const today = localDate(d);
   const hr = d.getHours();
@@ -83,6 +83,21 @@ function compose({ now = () => new Date(), calendar = [], followups = null, mail
       const c = f.counts || {};
       const bits = [c.overdue && `${c.overdue} overdue`, c.today && `${c.today} due today`, c.soon && `${c.soon} this week`].filter(Boolean);
       if (bits.length) sections.push({ title: "Follow-ups", items: [bits.join(", ")] });
+    }
+  }
+
+  // recurring items that keep reappearing across a series of meetings, still open
+  if (series && series.length) {
+    const items = [];
+    for (const s of series) {
+      for (const c of s.carryover || []) {
+        items.push(`${c.what}${c.owner ? ` [${c.owner}]` : ""} — open across ${c.times} “${s.title}”${c.slipped ? ` (due slipped ${c.dueFrom} → ${c.dueTo})` : ""}`);
+      }
+    }
+    if (items.length) {
+      sections.push({ title: "Slipping", items: [...items.slice(0, MAX), ...more(items)] });
+      const slipped = series.reduce((n, s) => n + (s.slipped ? s.slipped.length : 0), 0);
+      if (slipped) focus.push({ score: 65, text: `${slipped} recurring item${slipped === 1 ? "" : "s"} slipping across meetings`, src: "series" });
     }
   }
 

@@ -319,6 +319,7 @@ function createCapabilities({ llm = require("../llm/client"), approve = async ()
   const myDay = (opts = {}) => {
     const parts = {};
     try { parts.followups = require("../work/followupDigest").digest(); } catch {}
+    try { parts.series = require("../work/meetingSeries").fromRecords(require("../work/records").listRecords()); } catch {}
     try { const si = require("../desktop/systemInfo").summarize(); if (typeof si === "string") parts.health = si; } catch {}
     try { parts.recap = require("../desktop/screenMemory").timeline({ limit: 3 }).map((r) => r.preview); } catch {}
     const board = require("../work/myDay").compose({ ...parts, ...opts });
